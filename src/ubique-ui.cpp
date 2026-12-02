@@ -5,6 +5,7 @@
 #include "ubique-remote.h"
 #include "ubique-scenes.h"
 #include "ubique-fishing.h"
+#include "ubique-input.h"
 #include "ubique-keytyper.h"
 #include "ubique-transition.h"
 #include "ubique-theme.h"
@@ -237,6 +238,20 @@ QPushButton[role="preset"]:hover {
     background-color: @ACCENT_SOFT@;
     color: @ACCENT@;
 }
+QPushButton[role="dangerGhost"] {
+    background-color: transparent;
+    color: @TEXT_MUTED@;
+    border: 1px solid rgba(15, 23, 42, 0.14);
+    border-radius: 10px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton[role="dangerGhost"]:hover {
+    background-color: rgba(239, 68, 68, 0.12);
+    color: #DC2626;
+    border: 1px solid rgba(239, 68, 68, 0.45);
+}
 QPushButton[role="primaryDark"] {
     background-color: @PRIMARY_BG@;
     color: @PRIMARY_FG@;
@@ -261,6 +276,20 @@ QPushButton[role="accentCoral"] {
 }
 QPushButton[role="accentCoral"]:hover {
     background-color: @ACCENT_HOVER@;
+}
+QPushButton[role="dangerGhost"] {
+    background-color: transparent;
+    color: @TEXT_MUTED@;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 10px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton[role="dangerGhost"]:hover {
+    background-color: rgba(239, 68, 68, 0.16);
+    color: #F87171;
+    border: 1px solid rgba(248, 113, 113, 0.45);
 }
 QComboBox {
     background-color: @CONTROL_BG@;
@@ -462,6 +491,20 @@ QPushButton[role="accentCoral"] {
 }
 QPushButton[role="accentCoral"]:hover {
     background-color: @ACCENT_HOVER@;
+}
+QPushButton[role="dangerGhost"] {
+    background-color: transparent;
+    color: @TEXT_MUTED@;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 10px;
+    padding: 6px 12px;
+    font-size: 12px;
+    font-weight: 600;
+}
+QPushButton[role="dangerGhost"]:hover {
+    background-color: rgba(239, 68, 68, 0.16);
+    color: #F87171;
+    border: 1px solid rgba(248, 113, 113, 0.45);
 }
 QComboBox {
     background-color: @CONTROL_BG@;
@@ -2179,6 +2222,7 @@ public:
         QWidget *transitionsPage = makeStackPage({ m_transitionsCard });
         QWidget *hudPage         = makeStackPage({ m_hudOnlyCard });
         QWidget *miscPage        = makeStackPage({
+            buildInputOverlayCard(),
             stripSubPage(buildSpectrumPage()),
             m_miscKtCard,
             m_miscRemCard
@@ -2246,6 +2290,10 @@ public:
         for (auto *sb : findChildren<QAbstractSpinBox *>()) {
             sb->setFocusPolicy(Qt::StrongFocus);
             sb->installEventFilter(wheelGuard);
+        }
+        for (auto *sl : findChildren<QSlider *>()) {
+            sl->setFocusPolicy(Qt::StrongFocus);
+            sl->installEventFilter(wheelGuard);
         }
 
         m_timer = new QTimer(this);
@@ -3416,6 +3464,252 @@ private:
             combo->addItem(name, name);
         }
         return true;
+    }
+
+    // =========================================================================
+    //  INPUT OVERLAY CARD (Keyboard 60%+Mouse / Virtual PS5 / Xbox Gamepad)
+    // =========================================================================
+    QFrame *buildInputOverlayCard()
+    {
+        QVBoxLayout *lay = nullptr;
+        auto *card = makeBentoCard(this, "Оверлей нажатий клавиш", "INPUT OVERLAY", &lay);
+
+        auto cfgPtr = std::make_shared<UbiqueInput::InputConfig>(UbiqueInput::loadConfig());
+
+        auto *form = new QGridLayout();
+        form->setHorizontalSpacing(10);
+        form->setVerticalSpacing(8);
+        form->setColumnMinimumWidth(0, 128);
+        form->setColumnStretch(1, 1);
+
+        int r = 0;
+
+        // 1. Target Scene picker + refresh
+        auto *lblScene = new QLabel("Сцена OBS", card);
+        lblScene->setProperty("role", "paramLabel");
+        auto *sceneRow = new QHBoxLayout();
+        sceneRow->setSpacing(6);
+        auto *cmbScene = new QComboBox(card);
+        auto *btnRef = new QPushButton("↻", card);
+        btnRef->setFixedSize(30, 28);
+        btnRef->setToolTip("Обновить список сцен OBS");
+        sceneRow->addWidget(cmbScene, 1);
+        sceneRow->addWidget(btnRef);
+        form->addWidget(lblScene, r, 0);
+        form->addLayout(sceneRow, r++, 1);
+
+        auto refreshScenes = [cmbScene, cfgPtr]() {
+            QString prev = cmbScene->currentText();
+            if (prev.isEmpty()) prev = cfgPtr->sceneName;
+            QSignalBlocker b(cmbScene);
+            cmbScene->clear();
+            struct obs_frontend_source_list scenes = {};
+            obs_frontend_get_scenes(&scenes);
+            for (size_t i = 0; i < scenes.sources.num; ++i) {
+                const char *n = obs_source_get_name(scenes.sources.array[i]);
+                if (n && *n) cmbScene->addItem(QString::fromUtf8(n));
+            }
+            obs_frontend_source_list_free(&scenes);
+
+            int idx = prev.isEmpty() ? -1 : cmbScene->findText(prev);
+            if (idx < 0) {
+                obs_source_t *cur = obs_frontend_get_current_scene();
+                if (cur) {
+                    const char *cn = obs_source_get_name(cur);
+                    if (cn && *cn) idx = cmbScene->findText(QString::fromUtf8(cn));
+                    obs_source_release(cur);
+                }
+            }
+            if (idx >= 0) cmbScene->setCurrentIndex(idx);
+            cfgPtr->sceneName = cmbScene->currentText();
+        };
+        refreshScenes();
+        connect(btnRef, &QPushButton::clicked, card, [refreshScenes]() { refreshScenes(); });
+        connect(cmbScene, &QComboBox::currentTextChanged, card, [cfgPtr](const QString &t) {
+            cfgPtr->sceneName = t;
+            UbiqueInput::saveConfig(*cfgPtr);
+        });
+
+        // 2. Device mode
+        auto *lblDev = new QLabel("Устройство", card);
+        lblDev->setProperty("role", "paramLabel");
+        auto *cmbDev = new QComboBox(card);
+        cmbDev->addItem("Кластер клавиш + Движение мыши", 0);
+        cmbDev->addItem("Геймпад PS5 (конвертация с клавы и мыши)", 1);
+        cmbDev->addItem("Геймпад Xbox (конвертация с клавы и мыши)", 2);
+        cmbDev->setCurrentIndex(qBound(0, cfgPtr->deviceMode, 2));
+        form->addWidget(lblDev, r, 0);
+        form->addWidget(cmbDev, r++, 1);
+        connect(cmbDev, QOverload<int>::of(&QComboBox::currentIndexChanged), card, [cfgPtr, cmbDev](int idx) {
+            cfgPtr->deviceMode = cmbDev->itemData(idx).toInt();
+            UbiqueInput::saveConfig(*cfgPtr);
+        });
+
+        // 2b. Visibility mode
+        auto *lblVis = new QLabel("Видимость кнопок", card);
+        lblVis->setProperty("role", "paramLabel");
+        auto *cmbVis = new QComboBox(card);
+        cmbVis->addItem("Обычный (видны все кнопки)", 0);
+        cmbVis->addItem("Полупрозрачный (акцент на нажатые)", 1);
+        cmbVis->addItem("Только активные", 2);
+        cmbVis->setCurrentIndex(qBound(0, cfgPtr->visibilityMode, 2));
+        form->addWidget(lblVis, r, 0);
+        form->addWidget(cmbVis, r++, 1);
+        connect(cmbVis, QOverload<int>::of(&QComboBox::currentIndexChanged), card, [cfgPtr, cmbVis](int idx) {
+            cfgPtr->visibilityMode = cmbVis->itemData(idx).toInt();
+            UbiqueInput::saveConfig(*cfgPtr);
+        });
+
+        // 3. Accent glow color
+        auto *lblAcc = new QLabel("Цвет подсветки", card);
+        lblAcc->setProperty("role", "paramLabel");
+        auto *accRow = new QHBoxLayout();
+        accRow->setSpacing(8);
+        auto *well = new QPushButton(card);
+        well->setFixedSize(42, 24);
+        well->setCursor(Qt::PointingHandCursor);
+        auto *lblHex = new QLabel(cfgPtr->accentHex, card);
+        lblHex->setProperty("role", "valueLabel");
+        auto paintWell = [well, lblHex](const QString &hex) {
+            well->setStyleSheet(QString("QPushButton { background: %1; border: 1px solid rgba(255,255,255,0.22); border-radius: 6px; }").arg(hex));
+            lblHex->setText(hex.toUpper());
+        };
+        paintWell(cfgPtr->accentHex);
+        accRow->addWidget(well);
+        accRow->addWidget(lblHex);
+        accRow->addStretch();
+        form->addWidget(lblAcc, r, 0);
+        form->addLayout(accRow, r++, 1);
+        connect(well, &QPushButton::clicked, card, [cfgPtr, paintWell]() {
+            QColor init(cfgPtr->accentHex);
+            if (!init.isValid()) init = QColor("#F43F5E");
+            pickColorLive(init, "Цвет подсветки нажатий", false, [cfgPtr, paintWell](const QColor &c) {
+                if (!c.isValid()) return;
+                cfgPtr->accentHex = c.name(QColor::HexRgb).toUpper();
+                paintWell(cfgPtr->accentHex);
+                UbiqueInput::saveConfig(*cfgPtr);
+            });
+        });
+
+        // 4. Size / PosX / PosY sliders (TickSlider with built-in Ctrl+Wheel protection)
+        auto addPctSlider = [&](const QString &label, int minV, int maxV, int initV, std::function<void(int)> onVal) {
+            auto *l = new QLabel(label, card);
+            l->setProperty("role", "paramLabel");
+            auto *row = new QHBoxLayout();
+            row->setSpacing(8);
+            auto *val = new QLabel(QString::number(qBound(minV, initV, maxV)) + "%", card);
+            val->setProperty("role", "valueLabel");
+            val->setMinimumWidth(42);
+            val->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
+            auto *sl = new TickSlider(minV, maxV, [val, onVal](int v) {
+                val->setText(QString::number(v) + "%");
+                onVal(v);
+            }, card);
+            sl->setValue(qBound(minV, initV, maxV), false);
+            row->addWidget(sl, 1);
+            row->addWidget(val);
+            form->addWidget(l, r, 0);
+            form->addLayout(row, r++, 1);
+        };
+
+        addPctSlider("Размер на сцене", 15, 65, cfgPtr->sizePct, [cfgPtr](int v) {
+            cfgPtr->sizePct = v;
+            UbiqueInput::saveConfig(*cfgPtr);
+        });
+        addPctSlider("Позиция X", 0, 100, cfgPtr->posXPct, [cfgPtr](int v) {
+            cfgPtr->posXPct = v;
+            UbiqueInput::saveConfig(*cfgPtr);
+        });
+        addPctSlider("Позиция Y", 0, 100, cfgPtr->posYPct, [cfgPtr](int v) {
+            cfgPtr->posYPct = v;
+            UbiqueInput::saveConfig(*cfgPtr);
+        });
+
+        // 5. Switches row (Backdrop + Key badges + Mouse/Right Stick)
+        auto *lblOpt = new QLabel("Элементы", card);
+        lblOpt->setProperty("role", "paramLabel");
+        auto *optRow = new QHBoxLayout();
+        optRow->setSpacing(14);
+        auto *chkMouse = new UbiqueSwitch("Мышь / Правый стик", card);
+        chkMouse->setChecked(cfgPtr->showMouseOrRStick);
+        auto *chkBg = new UbiqueSwitch("Подложка", card);
+        chkBg->setChecked(cfgPtr->showBackdrop);
+        auto *chkBadges = new UbiqueSwitch("Плашки", card);
+        chkBadges->setChecked(cfgPtr->showKeyBadges);
+        optRow->addWidget(chkMouse);
+        optRow->addWidget(chkBg);
+        optRow->addWidget(chkBadges);
+        optRow->addStretch();
+        form->addWidget(lblOpt, r, 0);
+        form->addLayout(optRow, r++, 1);
+        connect(chkMouse, &QCheckBox::toggled, card, [cfgPtr](bool v) {
+            cfgPtr->showMouseOrRStick = v;
+            UbiqueInput::saveConfig(*cfgPtr);
+        });
+        connect(chkBg, &QCheckBox::toggled, card, [cfgPtr](bool v) {
+            cfgPtr->showBackdrop = v;
+            UbiqueInput::saveConfig(*cfgPtr);
+        });
+        connect(chkBadges, &QCheckBox::toggled, card, [cfgPtr](bool v) {
+            cfgPtr->showKeyBadges = v;
+            UbiqueInput::saveConfig(*cfgPtr);
+        });
+
+        lay->addLayout(form);
+
+        // Mapping hint
+        auto *hint = new QLabel(
+            "Конвертация клавиатуры и мыши в геймпад (работает без контроллера и вместе с XInput): "
+            "WASD → левый стик · Мышь → правый стик · Shift → L3 · Стрелки → крестовина · Space → ✕/A · "
+            "C/Ctrl → ○/B · E/R/F → □/X · Q/Tab → △/Y · ПКМ/ЛКМ → L2/R2 · Z/MB4 → L1 · G/MB5 → R1",
+            card);
+        hint->setWordWrap(true);
+        hint->setStyleSheet("color: rgba(255,255,255,0.52); font-size: 11px; padding: 4px 2px;");
+        lay->addWidget(hint);
+
+        // Action buttons
+        auto *btnRow = new QHBoxLayout();
+        btnRow->setSpacing(8);
+        auto *btnApply = new QPushButton("Добавить / Обновить на сцене", card);
+        btnApply->setProperty("role", "accentCoral");
+        btnApply->setMinimumHeight(34);
+        auto *btnRemove = new QPushButton("Убрать со сцены", card);
+        btnRemove->setProperty("role", "dangerGhost");
+        btnRemove->setMinimumHeight(34);
+        btnRow->addWidget(btnApply, 1);
+        btnRow->addWidget(btnRemove);
+        lay->addLayout(btnRow);
+
+        auto *lblStatus = new QLabel("", card);
+        lblStatus->setWordWrap(true);
+        lblStatus->setStyleSheet("color: #34D399; font-size: 11px;");
+        lblStatus->hide();
+        lay->addWidget(lblStatus);
+
+        connect(btnApply, &QPushButton::clicked, card, [cfgPtr, cmbScene, lblStatus]() {
+            cfgPtr->sceneName = cmbScene->currentText();
+            UbiqueInput::saveConfig(*cfgPtr);
+            QString summary;
+            bool ok = UbiqueInput::applyToScene(*cfgPtr, summary);
+            lblStatus->setStyleSheet(ok
+                ? "color: #34D399; font-size: 11px;"
+                : "color: #FB7185; font-size: 11px;");
+            lblStatus->setText(summary);
+            lblStatus->show();
+        });
+
+        connect(btnRemove, &QPushButton::clicked, card, [cfgPtr, cmbScene, lblStatus]() {
+            QString sName = cmbScene->currentText();
+            QString summary;
+            bool ok = UbiqueInput::removeFromScene(sName, summary);
+            lblStatus->setStyleSheet(ok
+                ? "color: #34D399; font-size: 11px;"
+                : "color: #FBBF24; font-size: 11px;");
+            lblStatus->setText(summary);
+            lblStatus->show();
+        });
+
+        return card;
     }
 
     // PAGE 3: AUDIO SPECTRUM (with live Nodal Performance Chart!)
@@ -4976,14 +5270,14 @@ private:
         statusLbl->setWordWrap(true);
         bLay->addWidget(statusLbl);
 
-        lay->addWidget(buildCard);
-
         auto gatherConfig = [=]() -> UbiqueScenes::SceneConfig {
             UbiqueScenes::SceneConfig latest = UbiqueScenes::loadConfig();
             UbiqueScenes::SceneConfig c = *cfgState;
             // Preserve live-saved React Bento settings so they are never overwritten by stale cfgState
             c.reactBgHex = latest.reactBgHex;
+            c.reactPanelBgHex = latest.reactPanelBgHex;
             c.reactAccentHex = latest.reactAccentHex;
+            c.reactFont = latest.reactFont;
             c.bgReact = latest.bgReact;
             c.reactBgOpacityPct = latest.reactBgOpacityPct;
             c.reactPattern = latest.reactPattern;
@@ -5086,6 +5380,35 @@ private:
         rColRow->addWidget(rAccWell, 1);
         rGrid->addWidget(rColLbl, 0, 0);
         rGrid->addLayout(rColRow, 0, 1, 1, 2);
+
+        // Panel backdrop color (top bar, bottom bar, chat) + Font selector grouped right under Scene Colors!
+        auto *rExtraGrid = new QGridLayout();
+        rExtraGrid->setVerticalSpacing(8);
+        rExtraGrid->setHorizontalSpacing(10);
+        rExtraGrid->setColumnMinimumWidth(0, 126);
+        rExtraGrid->setColumnStretch(1, 1);
+
+        auto *rPanelBgLbl = new QLabel("Подложка панелей", reactCard);
+        rPanelBgLbl->setStyleSheet("font-weight: 500;");
+        auto *rPanelBgWell = new UbiqueColorWell(QColor(reactCfg->reactPanelBgHex), false, reactCard);
+        rPanelBgWell->setFixedHeight(32);
+        rPanelBgWell->setToolTip("Цвет подложки верхней шапки, нижней панели и чата");
+        rExtraGrid->addWidget(rPanelBgLbl, 0, 0);
+        rExtraGrid->addWidget(rPanelBgWell, 0, 1);
+
+        auto *rFontLbl = new QLabel("Шрифт панелей", reactCard);
+        rFontLbl->setStyleSheet("font-weight: 500;");
+        auto *rFontCombo = new QComboBox(reactCard);
+        rFontCombo->addItem("Inter (Современный)", "");
+        rFontCombo->addItem("Unbounded (Футуристичный)", "UbiqueUnbounded");
+        rFontCombo->addItem("Russo One (Киберспорт)", "UbiqueRussoOne");
+        rFontCombo->addItem("Balsamiq Sans (Мультяшный)", "UbiqueBalsamiq");
+        rFontCombo->addItem("Dela Gothic One (Брутализм)", "UbiqueDelaGothic");
+        int rFi = rFontCombo->findData(reactCfg->reactFont);
+        rFontCombo->setCurrentIndex(rFi >= 0 ? rFi : 0);
+        rExtraGrid->addWidget(rFontLbl, 1, 0);
+        rExtraGrid->addWidget(rFontCombo, 1, 1);
+        rLay->addLayout(rExtraGrid);
 
         // Custom Background Image + Opacity
         auto *rImgLbl = new QLabel("Свой фон", reactCard);
@@ -5617,35 +5940,6 @@ private:
             dlg.exec();
         });
 
-        // Panel backdrop color (top bar, bottom bar, chat) + Font selector for Screen/React
-        auto *rExtraGrid = new QGridLayout();
-        rExtraGrid->setVerticalSpacing(8);
-        rExtraGrid->setHorizontalSpacing(10);
-        rExtraGrid->setColumnMinimumWidth(0, 126);
-        rExtraGrid->setColumnStretch(1, 1);
-
-        auto *rPanelBgLbl = new QLabel("Подложка панелей", reactCard);
-        rPanelBgLbl->setStyleSheet("font-weight: 500;");
-        auto *rPanelBgWell = new UbiqueColorWell(QColor(reactCfg->reactPanelBgHex), false, reactCard);
-        rPanelBgWell->setFixedHeight(32);
-        rPanelBgWell->setToolTip("Цвет подложки верхней шапки, нижней панели и чата");
-        rExtraGrid->addWidget(rPanelBgLbl, 0, 0);
-        rExtraGrid->addWidget(rPanelBgWell, 0, 1);
-
-        auto *rFontLbl = new QLabel("Шрифт панелей", reactCard);
-        rFontLbl->setStyleSheet("font-weight: 500;");
-        auto *rFontCombo = new QComboBox(reactCard);
-        rFontCombo->addItem("Inter (Современный)", "");
-        rFontCombo->addItem("Unbounded (Футуристичный)", "UbiqueUnbounded");
-        rFontCombo->addItem("Russo One (Киберспорт)", "UbiqueRussoOne");
-        rFontCombo->addItem("Balsamiq Sans (Мультяшный)", "UbiqueBalsamiq");
-        rFontCombo->addItem("Dela Gothic One (Брутализм)", "UbiqueDelaGothic");
-        int rFi = rFontCombo->findData(reactCfg->reactFont);
-        rFontCombo->setCurrentIndex(rFi >= 0 ? rFi : 0);
-        rExtraGrid->addWidget(rFontLbl, 1, 0);
-        rExtraGrid->addWidget(rFontCombo, 1, 1);
-        rLay->addLayout(rExtraGrid);
-
         connect(rPanelBgWell, &QPushButton::clicked, this, [reactCfg, rPanelBgWell, saveReactPatch]() {
             pickColorLive(QColor(reactCfg->reactPanelBgHex), "Подложка панелей (Экран/Реакт)", false,
                           [reactCfg, rPanelBgWell, saveReactPatch](const QColor &c) {
@@ -5731,6 +6025,7 @@ private:
         });
 
         lay->addWidget(reactCard);
+        lay->addWidget(buildCard);
 
         // --- GPU SCENE TRANSITIONS CARD (Loading Stinger / Whip Blur / Logo Rays) ---
         QVBoxLayout *trLay = nullptr;
@@ -6610,23 +6905,11 @@ private:
             }
         };
 
-        connect(gameTypeGrp, &QButtonGroup::idClicked, this, [toyCfg, syncGameTypeUi, dvdPresetsWrap, toySzSl, toySzVal, toyXSl, toyXVal, toyYSl, toyYVal, toyBgSw, bgCfgWrap, applyToyToScene](int id) {
+        connect(gameTypeGrp, &QButtonGroup::idClicked, this, [toyCfg, syncGameTypeUi, dvdPresetsWrap, applyToyToScene](int id) {
             toyCfg->gameType = id;
             syncGameTypeUi(id);
             dvdPresetsWrap->setVisible(id == 1);
-            if (id == 1) {
-                // DVD defaults straight to 16:9 full-screen (100%, transparent backdrop)
-                toyCfg->sizePct = 100; toyCfg->posXPct = 50; toyCfg->posYPct = 50;
-                toyCfg->showBgCard = false;
-                toySzSl->setValue(100, false); if (toySzVal) toySzVal->setText("100%");
-                toyXSl->setValue(50, false);   if (toyXVal)  toyXVal->setText("50%");
-                toyYSl->setValue(50, false);   if (toyYVal)  toyYVal->setText("50%");
-                toyBgSw->setChecked(false);
-                bgCfgWrap->setVisible(false);
-            } else if (toyCfg->sizePct > 55) {
-                toyCfg->sizePct = 28;
-                toySzSl->setValue(28, false); if (toySzVal) toySzVal->setText("28%");
-            }
+            // Preserve user's position, size, backdrop and all custom settings when switching games
             UbiqueScenes::saveToyboxConfig(*toyCfg);
             applyToyToScene();
         });
@@ -6804,14 +7087,27 @@ private:
         fGrid->addWidget(fThemeLbl, 7, 0);
         fGrid->addLayout(fThemeRow, 7, 1, 1, 2);
 
-        addGameIntSlider(fGrid, 8, "Кулдаун", 5, 180, fishCfg->cooldownSec, " с", [fishCfg](int v) {
-            fishCfg->cooldownSec = v;
-            UbiqueFishing::saveConfig(*fishCfg);
-        });
-        addGameIntSlider(fGrid, 9, "Громкость звуков", 0, 100, fishCfg->soundVolumePct, "%", [fishCfg](int v) {
-            fishCfg->soundVolumePct = v;
-            UbiqueFishing::saveConfig(*fishCfg);
-        });
+        // Panel backdrop color & Font selector grouped right under Scene Colors!
+        auto *fPanelBgLbl = new QLabel("Подложка панелей", fishCard);
+        fPanelBgLbl->setStyleSheet("font-weight: 500;");
+        auto *fPanelBgWell = new UbiqueColorWell(QColor(fishCfg->panelBgHex), false, fishCard);
+        fPanelBgWell->setFixedHeight(32);
+        fPanelBgWell->setToolTip("Цвет подложки верхней шапки, нижней панели топа и чата");
+        fGrid->addWidget(fPanelBgLbl, 8, 0);
+        fGrid->addWidget(fPanelBgWell, 8, 1, 1, 2);
+
+        auto *fFontLbl = new QLabel("Шрифт панелей", fishCard);
+        fFontLbl->setStyleSheet("font-weight: 500;");
+        auto *fFontCombo = new QComboBox(fishCard);
+        fFontCombo->addItem("Inter (Современный)", "");
+        fFontCombo->addItem("Unbounded (Футуристичный)", "UbiqueUnbounded");
+        fFontCombo->addItem("Russo One (Киберспорт)", "UbiqueRussoOne");
+        fFontCombo->addItem("Balsamiq Sans (Мультяшный)", "UbiqueBalsamiq");
+        fFontCombo->addItem("Dela Gothic One (Брутализм)", "UbiqueDelaGothic");
+        int fFi = fFontCombo->findData(fishCfg->fontFamily);
+        fFontCombo->setCurrentIndex(fFi >= 0 ? fFi : 0);
+        fGrid->addWidget(fFontLbl, 9, 0);
+        fGrid->addWidget(fFontCombo, 9, 1, 1, 2);
 
         // Animated fish pattern speed (0.2x .. 3.0x) & opacity (0% .. 60%)
         auto *fPatSpdLbl = new QLabel("Скорость фона", fishCard);
@@ -6834,27 +7130,14 @@ private:
             fishCfg->bgPatternOpacityPct = v;
             UbiqueFishing::saveConfig(*fishCfg);
         });
-
-        auto *fPanelBgLbl = new QLabel("Подложка панелей", fishCard);
-        fPanelBgLbl->setStyleSheet("font-weight: 500;");
-        auto *fPanelBgWell = new UbiqueColorWell(QColor(fishCfg->panelBgHex), false, fishCard);
-        fPanelBgWell->setFixedHeight(32);
-        fPanelBgWell->setToolTip("Цвет подложки верхней шапки, нижней панели топа и чата");
-        fGrid->addWidget(fPanelBgLbl, 12, 0);
-        fGrid->addWidget(fPanelBgWell, 12, 1, 1, 2);
-
-        auto *fFontLbl = new QLabel("Шрифт панелей", fishCard);
-        fFontLbl->setStyleSheet("font-weight: 500;");
-        auto *fFontCombo = new QComboBox(fishCard);
-        fFontCombo->addItem("Inter (Современный)", "");
-        fFontCombo->addItem("Unbounded (Футуристичный)", "UbiqueUnbounded");
-        fFontCombo->addItem("Russo One (Киберспорт)", "UbiqueRussoOne");
-        fFontCombo->addItem("Balsamiq Sans (Мультяшный)", "UbiqueBalsamiq");
-        fFontCombo->addItem("Dela Gothic One (Брутализм)", "UbiqueDelaGothic");
-        int fFi = fFontCombo->findData(fishCfg->fontFamily);
-        fFontCombo->setCurrentIndex(fFi >= 0 ? fFi : 0);
-        fGrid->addWidget(fFontLbl, 13, 0);
-        fGrid->addWidget(fFontCombo, 13, 1, 1, 2);
+        addGameIntSlider(fGrid, 12, "Кулдаун", 5, 180, fishCfg->cooldownSec, " с", [fishCfg](int v) {
+            fishCfg->cooldownSec = v;
+            UbiqueFishing::saveConfig(*fishCfg);
+        });
+        addGameIntSlider(fGrid, 13, "Громкость звуков", 0, 100, fishCfg->soundVolumePct, "%", [fishCfg](int v) {
+            fishCfg->soundVolumePct = v;
+            UbiqueFishing::saveConfig(*fishCfg);
+        });
 
         connect(fPanelBgWell, &QPushButton::clicked, this, [fishCfg, fPanelBgWell]() {
             pickColorLive(QColor(fishCfg->panelBgHex), "Подложка панелей (Рыбалка)", false,
@@ -6902,14 +7185,17 @@ private:
         auto *btnFishTest = new QPushButton("🎯 Тест", fishCard);
         btnFishTest->setProperty("role", "preset");
         btnFishTest->setFixedHeight(36);
-        auto *btnFishReset = new QPushButton("🗑 Сброс топа", fishCard);
-        btnFishReset->setProperty("role", "preset");
-        btnFishReset->setFixedHeight(36);
+        auto *btnFishReset = new QPushButton("🗑 Сброс топа рыбаков", fishCard);
+        btnFishReset->setProperty("role", "dangerGhost");
+        btnFishReset->setFixedHeight(32);
         fActRow->addWidget(btnFishCreate, 2);
         fActRow->addWidget(btnFishLoot, 1);
         fActRow->addWidget(btnFishTest, 1);
-        fActRow->addWidget(btnFishReset, 1);
         fLay->addLayout(fActRow);
+        auto *fResetRow = new QHBoxLayout();
+        fResetRow->addStretch();
+        fResetRow->addWidget(btnFishReset);
+        fLay->addLayout(fResetRow);
 
         auto *fishStatusLbl = new QLabel(
             "Подсказка: канал Twitch берётся автоматически из вкладки «Сцены» или «UBIQUE HUD».",
@@ -8611,7 +8897,8 @@ private:
         m_rnnoiseBtn->setToolTip("Подключает встроенный нейросетевой шумодав OBS RNNoise перед UBIQUE VOICE");
 
         m_voiceCalibBtn = new QPushButton("✦ Умная настройка", topCard);
-        m_voiceCalibBtn->setProperty("role", "modePill");
+        m_voiceCalibBtn->setProperty("role", "accentCoral");
+        m_voiceCalibBtn->setFixedHeight(32);
         m_voiceCalibBtn->setToolTip("За 4 сек измеряет шум комнаты, громкость, динамику и 48-полосный спектр микрофона, подстраивая EQ, гейт, компрессию и RNNoise");
 
         m_voiceGrLbl = nullptr;
@@ -8804,7 +9091,7 @@ private:
         auto *eqHelp = new QLabel("Тяни точки мышкой (Частота / дБ)  •  Колёсико = Q  •  ПКМ = Вкл/Выкл  •  2× клик = Сброс", eqCard);
         eqHelp->setProperty("role", "muted");
         auto *btnResetEq = new QPushButton("Сбросить EQ", eqCard);
-        btnResetEq->setProperty("role", "preset");
+        btnResetEq->setProperty("role", "dangerGhost");
         connect(btnResetEq, &QPushButton::clicked, this, [this]() {
             const double defF[6] = {85.0, 130.0, 340.0, 1200.0, 3400.0, 10500.0};
             const double defG[6] = {0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
@@ -9270,7 +9557,7 @@ public:
         hwRow->addWidget(btnHw2);
         lay->addLayout(hwRow);
 
-        auto *btnOpen = new QPushButton("Настройка UBIQUE CAM →", this);
+        auto *btnOpen = new QPushButton("Открыть UBIQUE Studio →", this);
         btnOpen->setProperty("role", "openMain");
         lay->addWidget(btnOpen);
 

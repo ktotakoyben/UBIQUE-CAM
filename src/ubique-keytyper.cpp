@@ -495,9 +495,9 @@ static struct obs_source_info g_ktSourceInfo = {};
 QList<PresetInfo> listPresets()
 {
     return {
-        {"leobog_hi8se", "Leobog HI8SE", "Глубокий кремовый thock"},
-        {"creamy",       "Creamy",       "Мягкий бархатный тайпинг"},
-        {"rk_blue",      "RK Blue",      "Чёткий кликовый (Blue Switch)"}
+        {"leobog_hi8se", "Leobog HI8SE",         "Глубокий кремовый thock"},
+        {"creamy",       "Creamy ASMR (Davxno)", "Реалистичный кремовый ASMR"},
+        {"rk_blue",      "RK Blue",              "Чёткий кликовый (Blue Switch)"}
     };
 }
 

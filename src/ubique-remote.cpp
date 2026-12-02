@@ -2,6 +2,7 @@
 #include "ubique-hud.h"
 #include "ubique-scenes.h"
 #include "ubique-fishing.h"
+#include "ubique-input.h"
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -1215,6 +1216,37 @@ private:
                 sendResp("200 OK", "font/ttf", std::string(fontBytes.constData(), (size_t)fontBytes.size()));
             } else {
                 sendResp("404 Not Found", "text/plain", "Font not found");
+            }
+        } else if (method == "GET" && path == "/input-overlay") {
+            QByteArray html = UbiqueInput::getOverlayHtml();
+            sendResp("200 OK", "text/html; charset=utf-8",
+                     std::string(html.constData(), (size_t)html.size()));
+        } else if (method == "GET" && path == "/api/input-state") {
+            QByteArray stJson = UbiqueInput::getLiveStateJson();
+            sendResp("200 OK", "application/json; charset=utf-8",
+                     std::string(stJson.constData(), (size_t)stJson.size()));
+        } else if (method == "GET" && path.rfind("/input-pack/", 0) == 0) {
+            std::string fname = path.substr(12);
+            bool safe = !fname.empty() && fname.size() <= 32 && fname.find("..") == std::string::npos &&
+                        fname.find('/') == std::string::npos && fname.find('\\') == std::string::npos &&
+                        fname.find(':') == std::string::npos;
+            QByteArray pngBytes;
+            if (safe) {
+                std::string rel = "input_pack/" + fname;
+                char *mp = obs_module_file(rel.c_str());
+                if (mp) {
+                    QFile pf(QString::fromUtf8(mp));
+                    if (pf.open(QIODevice::ReadOnly)) {
+                        pngBytes = pf.readAll();
+                        pf.close();
+                    }
+                    bfree(mp);
+                }
+            }
+            if (!pngBytes.isEmpty()) {
+                sendResp("200 OK", "image/png", std::string(pngBytes.constData(), (size_t)pngBytes.size()));
+            } else {
+                sendResp("404 Not Found", "text/plain", "Input sprite not found");
             }
         } else if (method == "GET" && path == "/fishing") {
             QByteArray html = UbiqueFishing::getFishingHtml();

@@ -43,6 +43,12 @@ jobs:
           if (Test-Path "plugin-src/data/fishing") {
             Copy-Item -Path "plugin-src/data/fishing" -Destination "template/data/" -Recurse -Force
           }
+          if (Test-Path "plugin-src/data/fonts") {
+            Copy-Item -Path "plugin-src/data/fonts" -Destination "template/data/" -Recurse -Force
+          }
+          if (Test-Path "plugin-src/data/input_pack") {
+            Copy-Item -Path "plugin-src/data/input_pack" -Destination "template/data/" -Recurse -Force
+          }
           if (Test-Path "plugin-src/data/logo.png") {
             Copy-Item -Path "plugin-src/data/logo.png" -Destination "template/data/" -Force
           }
@@ -51,14 +57,14 @@ jobs:
           $spec = Get-Content $specPath -Raw | ConvertFrom-Json
           $spec.name = "ubique-cam"
           $spec.displayName = "UBIQUE CAM"
-          $tagVer = if ($env:GITHUB_REF_NAME -match '^v?(\d+\.\d+\.\d+)') { $Matches[1] } else { "1.3.2" }
+          $tagVer = if ($env:GITHUB_REF_NAME -match '^v?(\d+\.\d+\.\d+)') { $Matches[1] } else { "1.0.0" }
           $spec.version = $tagVer
           $spec.author = "ktotakoyben"
           $spec | ConvertTo-Json -Depth 10 | Set-Content $specPath -Encoding UTF8
 
           $cmakePath = "template/CMakeLists.txt"
           $cmake = Get-Content $cmakePath -Raw
-          $cmake = $cmake -replace 'src/plugin-main\.c', "src/plugin-main.c`n  src/ubique-voice.c`n  src/ubique-ui.cpp`n  src/ubique-hud.cpp`n  src/ubique-hud.h`n  src/ubique-remote.cpp`n  src/ubique-remote.h`n  src/ubique-scenes.cpp`n  src/ubique-scenes.h`n  src/ubique-fishing.cpp`n  src/ubique-fishing.h`n  src/ubique-keytyper.cpp`n  src/ubique-keytyper.h`n  src/ubique-transition.c`n  src/ubique-transition.h`n  src/ubique-theme.h`n  src/ubique-logo.hpp`n  src/ubique-widgets.hpp`n  src/ubique-dshow.cpp`n  src/ubique-dshow.h`n  src/ubique-backup.cpp`n  src/ubique-backup.h`n  src/ubique-pro-eq.hpp`n  src/ubique-common.h"
+          $cmake = $cmake -replace 'src/plugin-main\.c', "src/plugin-main.c`n  src/ubique-voice.c`n  src/ubique-ui.cpp`n  src/ubique-hud.cpp`n  src/ubique-hud.h`n  src/ubique-remote.cpp`n  src/ubique-remote.h`n  src/ubique-scenes.cpp`n  src/ubique-scenes.h`n  src/ubique-fishing.cpp`n  src/ubique-fishing.h`n  src/ubique-keytyper.cpp`n  src/ubique-keytyper.h`n  src/ubique-input.cpp`n  src/ubique-input.h`n  src/ubique-transition.c`n  src/ubique-transition.h`n  src/ubique-theme.h`n  src/ubique-logo.hpp`n  src/ubique-widgets.hpp`n  src/ubique-dshow.cpp`n  src/ubique-dshow.h`n  src/ubique-backup.cpp`n  src/ubique-backup.h`n  src/ubique-pro-eq.hpp`n  src/ubique-common.h"
           Set-Content $cmakePath $cmake -Encoding UTF8
 
       - name: Configure CMake (Windows x64 + Qt6)
@@ -89,6 +95,12 @@ jobs:
           }
           if (Test-Path "plugin-src/data/fishing") {
             Copy-Item -Path "plugin-src/data/fishing" -Destination "dist/data/obs-plugins/ubique-cam/" -Recurse -Force
+          }
+          if (Test-Path "plugin-src/data/fonts") {
+            Copy-Item -Path "plugin-src/data/fonts" -Destination "dist/data/obs-plugins/ubique-cam/" -Recurse -Force
+          }
+          if (Test-Path "plugin-src/data/input_pack") {
+            Copy-Item -Path "plugin-src/data/input_pack" -Destination "dist/data/obs-plugins/ubique-cam/" -Recurse -Force
           }
           if (Test-Path "plugin-src/data/logo.png") {
             Copy-Item -Path "plugin-src/data/logo.png" -Destination "dist/data/obs-plugins/ubique-cam/" -Force

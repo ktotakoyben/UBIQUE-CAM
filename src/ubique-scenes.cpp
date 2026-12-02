@@ -2935,7 +2935,7 @@ bool addOrUpdateToyboxInScene(const ToyboxConfig &cfg, QString &summaryOut)
     }
 
     if (item) {
-        int maxSz = isDvd ? 100 : 55;
+        int maxSz = 100;
         float boxH = H * (std::clamp(cfg.sizePct, 14, maxSz) / 100.0f);
         float boxW = boxH * ((float)brW / (float)brH);
         if (boxW > W) { boxW = W; boxH = boxW * ((float)brH / (float)brW); }
