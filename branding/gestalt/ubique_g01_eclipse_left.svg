@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <!-- 01 · Eclipse U-Crescent (Facing LEFT, reverse shadow arc + optical lens eyes) -->
+  <!-- Sculpted right-rear crescent shadow + crisp lower maxilla underline -->
+  <path fill="currentColor" d="
+    M62 20
+    C91 18 112 39 111 66
+    C110 88 94 103 73 103
+    C68 103 63 102 58 100
+    C54 103 48 104 42 103
+    C37 102 35 100 34 95
+    L34 89
+    C36 94 39 97 44 97
+    C49 97 53 96 56 93
+    C60 88 61 81 66 78
+    C76 74 83 66 84 55
+    C85 41 77 28 62 20 Z
+  "/>
+  <!-- Cheekbone hook on far-left edge -->
+  <path fill="currentColor" d="M21 76 C22 83 27 88 34 89 C29 85 26 81 21 76 Z"/>
+  <!-- Left (far) eye socket with optical glint -->
+  <path fill-rule="evenodd" clip-rule="evenodd" fill="currentColor" d="
+    M33 56 C39 55 44 60 44 68 C44 75 39 80 33 79 C27 78 24 72 25 65 C25 59 28 56 33 56 Z
+    M35 64 m-2.3 0 a2.3 2.3 0 1 0 4.6 0 a2.3 2.3 0 1 0 -4.6 0
+  "/>
+  <!-- Right (near) eye socket with optical glint -->
+  <path fill-rule="evenodd" clip-rule="evenodd" fill="currentColor" d="
+    M59 56 C67 56 72 62 72 70 C72 79 65 84 57 83 C49 82 46 75 47 67 C48 60 53 56 59 56 Z
+    M58 65 m-3.0 0 a3.0 3.0 0 1 0 6.0 0 a3.0 3.0 0 1 0 -6.0 0
+  "/>
+  <!-- Crisp geometric nasal cavity -->
+  <path fill="currentColor" d="M44 77 L38 89 C40 90 43 89 44.5 87.5 C46 89 49 90 50.5 88.5 L44 77 Z"/>
+</svg>

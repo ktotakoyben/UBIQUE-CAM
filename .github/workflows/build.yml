@@ -1,0 +1,110 @@
+name: Build UBIQUE CAM Plugin (Windows x64)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-2022
+    steps:
+      - name: Checkout plugin sources
+        uses: actions/checkout@v4
+        with:
+          path: plugin-src
+
+      - name: Clone official OBS Plugin Template
+        uses: actions/checkout@v4
+        with:
+          repository: obsproject/obs-plugintemplate
+          path: template
+
+      - name: Inject UBIQUE CAM code & enable Qt6 UI
+        shell: pwsh
+        run: |
+          Remove-Item -Path "template/src/*" -Recurse -Force
+          Copy-Item -Path "plugin-src/src/*" -Destination "template/src/" -Recurse -Force
+
+          if (Test-Path "template/data") {
+            Remove-Item -Path "template/data/*" -Recurse -Force
+          } else {
+            New-Item -ItemType Directory -Path "template/data" -Force
+          }
+          Copy-Item -Path "plugin-src/data/effects" -Destination "template/data/" -Recurse -Force
+          Copy-Item -Path "plugin-src/data/locale" -Destination "template/data/" -Recurse -Force
+          if (Test-Path "plugin-src/data/sounds") {
+            Copy-Item -Path "plugin-src/data/sounds" -Destination "template/data/" -Recurse -Force
+          }
+          if (Test-Path "plugin-src/data/fishing") {
+            Copy-Item -Path "plugin-src/data/fishing" -Destination "template/data/" -Recurse -Force
+          }
+          if (Test-Path "plugin-src/data/logo.png") {
+            Copy-Item -Path "plugin-src/data/logo.png" -Destination "template/data/" -Force
+          }
+
+          $specPath = "template/buildspec.json"
+          $spec = Get-Content $specPath -Raw | ConvertFrom-Json
+          $spec.name = "ubique-cam"
+          $spec.displayName = "UBIQUE CAM"
+          $tagVer = if ($env:GITHUB_REF_NAME -match '^v?(\d+\.\d+\.\d+)') { $Matches[1] } else { "1.3.2" }
+          $spec.version = $tagVer
+          $spec.author = "ktotakoyben"
+          $spec | ConvertTo-Json -Depth 10 | Set-Content $specPath -Encoding UTF8
+
+          $cmakePath = "template/CMakeLists.txt"
+          $cmake = Get-Content $cmakePath -Raw
+          $cmake = $cmake -replace 'src/plugin-main\.c', "src/plugin-main.c`n  src/ubique-voice.c`n  src/ubique-ui.cpp`n  src/ubique-hud.cpp`n  src/ubique-hud.h`n  src/ubique-remote.cpp`n  src/ubique-remote.h`n  src/ubique-scenes.cpp`n  src/ubique-scenes.h`n  src/ubique-fishing.cpp`n  src/ubique-fishing.h`n  src/ubique-keytyper.cpp`n  src/ubique-keytyper.h`n  src/ubique-transition.c`n  src/ubique-transition.h`n  src/ubique-theme.h`n  src/ubique-logo.hpp`n  src/ubique-widgets.hpp`n  src/ubique-dshow.cpp`n  src/ubique-dshow.h`n  src/ubique-backup.cpp`n  src/ubique-backup.h`n  src/ubique-pro-eq.hpp`n  src/ubique-common.h"
+          Set-Content $cmakePath $cmake -Encoding UTF8
+
+      - name: Configure CMake (Windows x64 + Qt6)
+        working-directory: template
+        shell: pwsh
+        run: cmake --preset windows-x64 -DENABLE_FRONTEND_API=ON -DENABLE_QT=ON
+
+      - name: Build Plugin (Release)
+        working-directory: template
+        shell: pwsh
+        run: cmake --build --preset windows-x64 --config Release
+
+      - name: Package Plugin Files
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path "dist/obs-plugins/64bit" -Force
+          New-Item -ItemType Directory -Path "dist/data/obs-plugins/ubique-cam" -Force
+
+          $dll = Get-ChildItem -Path "template/build_x64" -Filter "ubique-cam.dll" -Recurse | Select-Object -First 1
+          if (-not $dll) {
+            throw "Could not find compiled ubique-cam.dll!"
+          }
+          Copy-Item $dll.FullName -Destination "dist/obs-plugins/64bit/"
+          Copy-Item -Path "plugin-src/data/effects" -Destination "dist/data/obs-plugins/ubique-cam/" -Recurse -Force
+          Copy-Item -Path "plugin-src/data/locale" -Destination "dist/data/obs-plugins/ubique-cam/" -Recurse -Force
+          if (Test-Path "plugin-src/data/sounds") {
+            Copy-Item -Path "plugin-src/data/sounds" -Destination "dist/data/obs-plugins/ubique-cam/" -Recurse -Force
+          }
+          if (Test-Path "plugin-src/data/fishing") {
+            Copy-Item -Path "plugin-src/data/fishing" -Destination "dist/data/obs-plugins/ubique-cam/" -Recurse -Force
+          }
+          if (Test-Path "plugin-src/data/logo.png") {
+            Copy-Item -Path "plugin-src/data/logo.png" -Destination "dist/data/obs-plugins/ubique-cam/" -Force
+          }
+
+          Compress-Archive -Path "dist/*" -DestinationPath "ubique-cam-windows-x64.zip" -Force
+
+      - name: Upload Ready-to-Use OBS Plugin Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ubique-cam-windows-x64
+          path: dist/
+
+      - name: Create GitHub Release (on tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ubique-cam-windows-x64.zip
+          generate_release_notes: true

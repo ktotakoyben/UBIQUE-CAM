@@ -1,0 +1,732 @@
+uniform float4x4 ViewProj;
+uniform texture2D image;
+uniform texture2D avatar_tex;
+uniform texture2D bg_tex;
+uniform texture2D spec_tex;
+uniform texture2D prop0_tex;
+uniform texture2D prop1_tex;
+uniform texture2D prop2_tex;
+uniform texture2D sms_tex;
+
+uniform float2 out_size;
+uniform float2 src_size;
+uniform float2 pad_offset;
+uniform float time;
+
+uniform float morph_t;
+uniform int trans_type;      // 0=Crossfade, 1=Blur, 2=Glitch, 3=CRT
+
+uniform float4 crop;
+uniform float zoom;
+uniform float2 pan;
+uniform int flip_h;
+uniform float vignette;
+uniform float contrast;
+uniform float warmth;
+uniform float privacy_blur;
+
+uniform float corner_radius;
+uniform float border_width;
+uniform int border_style;    // 0=Solid, 1=Gradient, 2=AnimGradient
+uniform float border_grad_speed;
+uniform float4 border_color;
+uniform float4 border_color2;
+
+uniform float glow_size;
+uniform float glow_intensity;
+uniform float4 glow_color;
+uniform float audio_level;
+uniform float peak_level;
+uniform float4 peak_color;
+
+uniform float shadow_blur;
+uniform float2 shadow_offset;
+uniform float4 shadow_color;
+
+uniform int has_avatar;
+uniform float2 avatar_tex_size;
+uniform float avatar_scale;
+uniform float2 avatar_offset;
+uniform float anim_breath;
+uniform float anim_bounce;
+uniform float anim_sway;
+uniform float2 shake_offset;
+uniform float idle_dim_factor;
+
+// 3 Universal PNGTuber Prop Layers: params = (enabled, front, follow, scale), geom = (tex_w, tex_h, off_x, off_y)
+uniform float4 prop0_params;
+uniform float4 prop0_geom;
+uniform float4 prop1_params;
+uniform float4 prop1_geom;
+uniform float4 prop2_params;
+uniform float4 prop2_geom;
+
+// Twitch Chat SMS Bubble Overlay: params = (alpha, slide_y, pos_mode, scale)
+uniform float4 sms_params;
+uniform float2 sms_tex_size;
+
+uniform int bg_mode;
+uniform float4 bg_color;
+uniform float bg_blur;
+uniform float2 bg_tex_size;
+
+uniform int spec_layer;      // 0=Off, 1=BehindAvatar, 2=Overlay, 3=AroundBorder
+uniform int spec_design;     // 0=Bars, 1=Wave, 2=Mirror, 3=LED, 4=Aurora, 5=Dots
+uniform float4 spec_color;
+uniform float4 spec_color2;
+uniform float spec_glow;
+uniform int spec_center_bass;
+uniform float spec_height;
+uniform float spec_opacity;
+uniform float bass_beat;
+uniform float beat_zoom_amp;
+uniform float beat_rgb_amp;
+
+sampler_state textureSampler {
+    Filter    = Linear;
+    AddressU  = Clamp;
+    AddressV  = Clamp;
+};
+
+sampler_state specSampler {
+    Filter    = Linear;
+    AddressU  = Clamp;
+    AddressV  = Clamp;
+};
+
+struct VertData {
+    float4 pos : POSITION;
+    float2 uv  : TEXCOORD0;
+};
+
+VertData VSDefault(VertData v_in) {
+    VertData vert_out;
+    vert_out.pos = mul(float4(v_in.pos.xyz, 1.0), ViewProj);
+    vert_out.uv  = v_in.uv;
+    return vert_out;
+}
+
+float sdRoundedBox(float2 p, float2 b, float r) {
+    float2 q = abs(p) - b + r;
+    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+
+float hash11(float p) {
+    return frac(sin(p * 127.1) * 43758.5453123);
+}
+
+float2 calcWebcamUV(float2 local_uv) {
+    float2 uv = local_uv;
+    if (flip_h == 1) uv.x = -uv.x;
+    float eff_zoom = max(zoom, 1.0) * (1.0 + bass_beat * beat_zoom_amp);
+    float inv_zoom = 1.0 / eff_zoom;
+
+    // Visible UV span inside full [0..1] source frame (combines both crop and zoom!)
+    float2 crop_min = crop.xy;
+    float2 crop_max = 1.0 - crop.zw;
+    float2 vis_span = max(crop_max - crop_min, float2(0.02, 0.02)) * inv_zoom;
+    float2 base_center = (crop_min + crop_max) * 0.5;
+
+    // Pan shifts the visible window across the ENTIRE available [0..1] source frame,
+    // so pan works smoothly even at zoom=1.0 when crop is active!
+    float2 min_center = vis_span * 0.5;
+    float2 max_center = 1.0 - vis_span * 0.5;
+    float2 avail_neg = max(base_center - min_center, float2(0.0, 0.0));
+    float2 avail_pos = max(max_center - base_center, float2(0.0, 0.0));
+    float2 shift = float2(
+        (pan.x >= 0.0) ? (pan.x * avail_pos.x) : (pan.x * avail_neg.x),
+        (pan.y >= 0.0) ? (pan.y * avail_pos.y) : (pan.y * avail_neg.y)
+    );
+    float2 center = clamp(base_center + shift, min_center, max_center);
+    return clamp(center + uv * vis_span, 0.0, 1.0);
+}
+
+float4 applyOptics(float4 col, float2 local_uv) {
+    // Contrast
+    col.rgb = (col.rgb - 0.5) * contrast + 0.5;
+    // Warmth
+    col.r += warmth * 0.12;
+    col.b -= warmth * 0.12;
+    // Vignette
+    if (vignette > 0.001) {
+        float d = length(local_uv * 1.414);
+        float v = smoothstep(0.45, 1.25, d);
+        col.rgb *= (1.0 - v * vignette * 0.85);
+    }
+    col.rgb = saturate(col.rgb);
+    return col;
+}
+
+float4 sampleWebcam(float2 local_uv, float extra_blur) {
+    float2 base_uv = calcWebcamUV(local_uv);
+    float4 col;
+    [branch] if (extra_blur > 0.0005) {
+        // Powerful 3-ring (25-tap) frosted-glass privacy blur (unreadable at high strength)
+        float aspect = src_size.x / max(src_size.y, 1.0);
+        float2 r2 = float2(extra_blur * 2.4 / max(aspect, 0.25), extra_blur * 2.4);
+        float2 r1 = r2 * 0.62;
+        float2 r0 = r2 * 0.28;
+
+        col = image.Sample(textureSampler, base_uv) * 0.08;
+
+        // Inner ring (8 taps, sum = 0.28)
+        col += image.Sample(textureSampler, clamp(base_uv + float2( r0.x,  0.0 ), 0.0, 1.0)) * 0.04;
+        col += image.Sample(textureSampler, clamp(base_uv + float2(-r0.x,  0.0 ), 0.0, 1.0)) * 0.04;
+        col += image.Sample(textureSampler, clamp(base_uv + float2( 0.0,  r0.y), 0.0, 1.0)) * 0.04;
+        col += image.Sample(textureSampler, clamp(base_uv + float2( 0.0, -r0.y), 0.0, 1.0)) * 0.04;
+        col += image.Sample(textureSampler, clamp(base_uv + float2( r0.x,  r0.y) * 0.707, 0.0, 1.0)) * 0.03;
+        col += image.Sample(textureSampler, clamp(base_uv + float2(-r0.x,  r0.y) * 0.707, 0.0, 1.0)) * 0.03;
+        col += image.Sample(textureSampler, clamp(base_uv + float2( r0.x, -r0.y) * 0.707, 0.0, 1.0)) * 0.03;
+        col += image.Sample(textureSampler, clamp(base_uv + float2(-r0.x, -r0.y) * 0.707, 0.0, 1.0)) * 0.03;
+
+        // Mid ring (8 taps, sum = 0.36)
+        col += image.Sample(textureSampler, clamp(base_uv + float2( r1.x,  0.0 ), 0.0, 1.0)) * 0.05;
+        col += image.Sample(textureSampler, clamp(base_uv + float2(-r1.x,  0.0 ), 0.0, 1.0)) * 0.05;
+        col += image.Sample(textureSampler, clamp(base_uv + float2( 0.0,  r1.y), 0.0, 1.0)) * 0.05;
+        col += image.Sample(textureSampler, clamp(base_uv + float2( 0.0, -r1.y), 0.0, 1.0)) * 0.05;
+        col += image.Sample(textureSampler, clamp(base_uv + float2( r1.x,  r1.y) * 0.707, 0.0, 1.0)) * 0.04;
+        col += image.Sample(textureSampler, clamp(base_uv + float2(-r1.x,  r1.y) * 0.707, 0.0, 1.0)) * 0.04;
+        col += image.Sample(textureSampler, clamp(base_uv + float2( r1.x, -r1.y) * 0.707, 0.0, 1.0)) * 0.04;
+        col += image.Sample(textureSampler, clamp(base_uv + float2(-r1.x, -r1.y) * 0.707, 0.0, 1.0)) * 0.04;
+
+        // Outer wide ring (8 taps, sum = 0.28)
+        col += image.Sample(textureSampler, clamp(base_uv + float2( r2.x,  0.0 ), 0.0, 1.0)) * 0.04;
+        col += image.Sample(textureSampler, clamp(base_uv + float2(-r2.x,  0.0 ), 0.0, 1.0)) * 0.04;
+        col += image.Sample(textureSampler, clamp(base_uv + float2( 0.0,  r2.y), 0.0, 1.0)) * 0.04;
+        col += image.Sample(textureSampler, clamp(base_uv + float2( 0.0, -r2.y), 0.0, 1.0)) * 0.04;
+        col += image.Sample(textureSampler, clamp(base_uv + float2( r2.x,  r2.y) * 0.707, 0.0, 1.0)) * 0.03;
+        col += image.Sample(textureSampler, clamp(base_uv + float2(-r2.x,  r2.y) * 0.707, 0.0, 1.0)) * 0.03;
+        col += image.Sample(textureSampler, clamp(base_uv + float2( r2.x, -r2.y) * 0.707, 0.0, 1.0)) * 0.03;
+        col += image.Sample(textureSampler, clamp(base_uv + float2(-r2.x, -r2.y) * 0.707, 0.0, 1.0)) * 0.03;
+    } else {
+        col = image.Sample(textureSampler, base_uv);
+    }
+    return applyOptics(col, local_uv);
+}
+
+// Sample spectrum (R = amplitude, G = gravity peak hold) with optional Center-Bass symmetry
+float2 sampleSpecPair(float u) {
+    float su = (spec_center_bass == 1) ? abs(u * 2.0 - 1.0) : u;
+    float4 s = spec_tex.Sample(specSampler, float2(saturate(su), 0.5));
+    return float2(s.r, s.g);
+}
+
+// Compute Next-Gen Audio Spectrum overlay inside box (uv_box in [0..1])
+float4 evalSpectrumInside(float2 uv_box) {
+    if (spec_opacity <= 0.001 || spec_height <= 0.001) return float4(0.0, 0.0, 0.0, 0.0);
+
+    float h_scale = spec_height;
+    float y_bot = 1.0 - uv_box.y;
+    float a = 0.0;
+    float3 col = spec_color.rgb;
+    float glow_amt = max(spec_glow, 0.0);
+
+    if (spec_design == 0) {
+        // 0: Studio Bars + 2-Color Gradient + Gravity Peak Hold Caps + Glow
+        float n_bars = 32.0;
+        float idx = floor(uv_box.x * n_bars);
+        float cell_x = frac(uv_box.x * n_bars);
+        float2 sp = sampleSpecPair((idx + 0.5) / n_bars) * h_scale;
+        float amp = sp.x;
+        float pk = max(sp.y, amp);
+
+        float bar_x = smoothstep(0.14, 0.22, cell_x) * smoothstep(0.86, 0.78, cell_x);
+        float bar_y = smoothstep(amp + 0.012, amp - 0.004, y_bot) * step(0.006, amp);
+        float body = bar_x * bar_y;
+
+        // Gravity peak hold cap floating above bar
+        float cap_d = abs(y_bot - (pk + 0.014));
+        float cap = bar_x * smoothstep(0.012, 0.003, cap_d) * step(0.012, pk);
+
+        // Soft vertical neon bloom
+        float d_top = max(y_bot - amp, 0.0);
+        float bloom = exp(-d_top * 24.0) * amp * glow_amt * 0.55;
+
+        float grad_t = saturate(y_bot / max(h_scale, 0.05));
+        col = lerp(spec_color.rgb, spec_color2.rgb, grad_t);
+        col = lerp(col, spec_color2.rgb * 1.25 + 0.15, cap);
+        a = saturate(body + cap + bloom);
+    } else if (spec_design == 1) {
+        // 1: Liquid Silk Wave (Dual Siri / Apple Music Neon Curves + Soft Mist)
+        float2 sp = sampleSpecPair(uv_box.x) * h_scale;
+        float amp = sp.x;
+        float amp2 = sampleSpecPair(frac(uv_box.x + 0.045)).x * h_scale * 0.78;
+        float w1 = 0.05 + amp + sin(uv_box.x * 12.0 + time * 3.0) * 0.012 * (0.3 + bass_beat);
+        float w2 = 0.03 + amp2 + cos(uv_box.x * 9.0 - time * 2.4) * 0.014 * (0.3 + bass_beat);
+
+        float d1 = abs(y_bot - w1);
+        float d2 = abs(y_bot - w2);
+        float line1 = exp(-d1 * (70.0 / (0.6 + glow_amt * 0.5)));
+        float line2 = exp(-d2 * (55.0 / (0.6 + glow_amt * 0.5))) * 0.65;
+        float mist = smoothstep(w1 + 0.015, w1 - 0.015, y_bot) * (0.28 * saturate(y_bot / max(w1, 0.05)));
+
+        float grad_t = saturate(uv_box.x * 0.5 + y_bot * 0.8);
+        col = lerp(spec_color.rgb, spec_color2.rgb, grad_t);
+        col = lerp(col, float3(1.0, 1.0, 1.0), saturate(line1 * 0.45));
+        a = saturate(line1 + line2 + mist);
+    } else if (spec_design == 2) {
+        // 2: Dual Mirror Pulse (Symmetric Center Bars + Glowing Horizon Axis)
+        float mirror_x = abs(uv_box.x - 0.5) * 2.0;
+        float idx = floor(mirror_x * 24.0);
+        float cell = frac(mirror_x * 24.0);
+        float4 raw = spec_tex.Sample(specSampler, float2((idx + 0.5) / 24.0, 0.5));
+        float amp = raw.r * h_scale * 0.52;
+        float pk = max(raw.g * h_scale * 0.52, amp);
+        float dy = abs(uv_box.y - 0.5);
+
+        float bar_x = smoothstep(0.14, 0.22, cell) * smoothstep(0.86, 0.78, cell);
+        float body = bar_x * smoothstep(amp + 0.010, amp - 0.004, dy) * step(0.005, amp);
+        float cap = bar_x * smoothstep(0.010, 0.003, abs(dy - (pk + 0.012))) * step(0.012, pk);
+        float axis = exp(-dy * 95.0) * (0.35 + bass_beat * 0.55) * (0.4 + glow_amt * 0.6);
+
+        float grad_t = saturate(dy / max(h_scale * 0.5, 0.05));
+        col = lerp(spec_color.rgb, spec_color2.rgb, grad_t);
+        a = saturate(body + cap + axis);
+    } else if (spec_design == 3) {
+        // 3: Cyber LED Matrix (Gradient LED Blocks + Lit Peak Hold Cell)
+        float idx = floor(uv_box.x * 28.0);
+        float cell_x = frac(uv_box.x * 28.0);
+        float row_id = floor(y_bot * 22.0);
+        float cell_y = frac(y_bot * 22.0);
+        float led_mask = step(0.16, cell_x) * step(cell_x, 0.84) * step(0.22, cell_y) * step(cell_y, 0.84);
+
+        float2 sp = sampleSpecPair((idx + 0.5) / 28.0) * h_scale;
+        float amp = sp.x;
+        float pk_row = floor(sp.y * 22.0);
+        float lit = step(y_bot, amp) * step(0.01, amp);
+        float pk_cell = step(abs(row_id - pk_row), 0.4) * step(0.015, sp.y);
+
+        float grad_t = saturate(y_bot / max(h_scale, 0.05));
+        col = lerp(spec_color.rgb, spec_color2.rgb, grad_t);
+        col = lerp(col, spec_color2.rgb * 1.35 + 0.15, pk_cell);
+        a = led_mask * saturate(lit + pk_cell);
+    } else if (spec_design == 4) {
+        // 4: Aurora / Plasma Wave (Flowing Northern Lights Curtain from Bottom)
+        float2 sp = sampleSpecPair(uv_box.x) * h_scale;
+        float wave = sin(uv_box.x * 6.2831853 * 2.0 + time * 1.8) * 0.05
+                   + cos(uv_box.x * 6.2831853 * 3.5 - time * 1.3) * 0.03;
+        float crest = 0.06 + sp.x * 1.15 + wave * (0.4 + bass_beat);
+        float curtain = exp(-pow(max(y_bot - crest * 0.5, 0.0), 1.4) * (9.0 / max(crest, 0.08)));
+        float ribbon = exp(-abs(y_bot - crest) * 26.0) * (0.7 + glow_amt * 0.5);
+        float grad_t = saturate(0.5 + 0.5 * sin(uv_box.x * 5.0 + time * 1.4) + y_bot * 0.4);
+        col = lerp(spec_color.rgb, spec_color2.rgb, grad_t);
+        a = saturate((curtain * 0.55 + ribbon) * step(0.01, sp.x + bass_beat * 0.2));
+    } else {
+        // 5: Floating Orbit Dots (Glowing Particles Bouncing on Peaks)
+        float n_dots = 28.0;
+        float idx = floor(uv_box.x * n_dots);
+        float cell_x = frac(uv_box.x * n_dots) - 0.5;
+        float2 sp = sampleSpecPair((idx + 0.5) / n_dots) * h_scale;
+
+        float d_main = length(float2(cell_x * 0.75, (y_bot - (0.04 + sp.x)) * n_dots));
+        float d_peak = length(float2(cell_x * 0.75, (y_bot - (0.05 + sp.y)) * n_dots));
+        float dot1 = smoothstep(0.36, 0.14, d_main) + exp(-d_main * 3.2) * glow_amt * 0.55;
+        float dot2 = smoothstep(0.28, 0.10, d_peak) * step(0.02, sp.y);
+        float stem = smoothstep(0.09, 0.02, abs(cell_x)) * smoothstep(0.04 + sp.x, 0.02, y_bot) * 0.25;
+
+        float grad_t = saturate(y_bot / max(h_scale, 0.05));
+        col = lerp(spec_color.rgb, spec_color2.rgb, grad_t);
+        col = lerp(col, float3(1.0, 1.0, 1.0), saturate(dot2 * 0.5));
+        a = saturate(dot1 + dot2 + stem);
+    }
+
+    return float4(saturate(col), saturate(a) * spec_color.a * spec_opacity);
+}
+
+float4 blendOverStraight(float4 dst, float4 src) {
+    float out_a = src.a + dst.a * (1.0 - src.a);
+    float3 out_rgb = float3(0.0, 0.0, 0.0);
+    if (out_a > 0.0001) {
+        out_rgb = (src.rgb * src.a + dst.rgb * dst.a * (1.0 - src.a)) / out_a;
+    }
+    return float4(out_rgb, out_a);
+}
+
+float2 calcPropUV(float4 params, float4 geom, float2 local_uv, float2 box_size) {
+    float2 p = local_uv - geom.zw;
+    if (params.z > 0.5) {
+        // Follow avatar animation (offset, shake, bounce, sway, breathing)
+        p -= (avatar_offset + shake_offset);
+        p.y += anim_bounce;
+        float2 pivot = float2(0.0, 0.5);
+        float2 q = p - pivot;
+        float c = cos(-anim_sway);
+        float s = sin(-anim_sway);
+        q = float2(q.x * c - q.y * s, q.x * s + q.y * c);
+        float breath_y = 1.0 + anim_breath;
+        float breath_x = 1.0 - anim_breath * 0.35;
+        q.x /= max(breath_x, 0.1);
+        q.y /= max(breath_y, 0.1);
+        p = q + pivot;
+    }
+
+    float box_aspect = box_size.x / max(box_size.y, 1.0);
+    float tex_aspect = geom.x / max(geom.y, 1.0);
+    float eff_scale = max(params.w, 0.05) * (params.z > 0.5 ? (1.0 + bass_beat * beat_zoom_amp) : 1.0);
+    float2 uv = p / eff_scale;
+    if (box_aspect > tex_aspect) {
+        uv.x *= (box_aspect / tex_aspect);
+    } else {
+        uv.y *= (tex_aspect / box_aspect);
+    }
+    return uv + 0.5;
+}
+
+float4 applyPropIdleDim(float4 col, float follow_flag) {
+    if (follow_flag > 0.5 && idle_dim_factor > 0.001) {
+        float lum = dot(col.rgb, float3(0.299, 0.587, 0.114));
+        col.rgb = lerp(col.rgb, float3(lum, lum, lum) * 0.65, idle_dim_factor);
+    }
+    return col;
+}
+
+float4 sampleSmsOverlay(float2 local_uv, float2 box_size) {
+    if (sms_params.x <= 0.001 || sms_tex_size.x <= 1.0 || sms_tex_size.y <= 1.0) {
+        return float4(0.0, 0.0, 0.0, 0.0);
+    }
+
+    // Map local_uv (-0.5..0.5) into box pixel coordinates (0..box_size)
+    float2 box_px = (local_uv + 0.5) * box_size;
+
+    // Fit SMS bubble nicely to ~58% of box width (clamped to sensible range) while preserving aspect ratio
+    float target_w = clamp(box_size.x * 0.58 * max(sms_params.w, 0.4), 180.0, box_size.x * 0.90);
+    float target_h = target_w * (sms_tex_size.y / max(sms_tex_size.x, 1.0));
+    float margin = max(box_size.x * 0.035, 10.0);
+
+    int pos_mode = (int)(sms_params.z + 0.5);
+    float x0 = (pos_mode == 1 || pos_mode == 3) ? margin : (box_size.x - margin - target_w);
+    float y0 = (pos_mode == 2 || pos_mode == 3) ? (box_size.y - margin - target_h) : margin;
+    y0 += sms_params.y;
+
+    float2 suv = (box_px - float2(x0, y0)) / float2(max(target_w, 1.0), max(target_h, 1.0));
+    if (suv.x < 0.0 || suv.x > 1.0 || suv.y < 0.0 || suv.y > 1.0) {
+        return float4(0.0, 0.0, 0.0, 0.0);
+    }
+
+    float4 c = sms_tex.Sample(textureSampler, suv);
+    c.a *= saturate(sms_params.x);
+    return c;
+}
+
+float4 samplePNGTuber(float2 local_uv, float2 box_size) {
+    // 1. Background
+    float4 bg = float4(0.0, 0.0, 0.0, 0.0);
+    if (bg_mode == 0) {
+        bg = bg_color;
+    } else if (bg_mode == 1) {
+        // Aspect-preserving cover-scale for background image
+        float2 bg_uv = local_uv;
+        if (bg_tex_size.x > 1.0 && bg_tex_size.y > 1.0) {
+            float box_aspect = box_size.x / max(box_size.y, 1.0);
+            float bg_aspect = bg_tex_size.x / max(bg_tex_size.y, 1.0);
+            if (box_aspect > bg_aspect) {
+                bg_uv.y *= (bg_aspect / box_aspect);
+            } else {
+                bg_uv.x *= (box_aspect / bg_aspect);
+            }
+        }
+        bg = bg_tex.Sample(textureSampler, saturate(bg_uv + 0.5));
+    } else if (bg_mode == 2) {
+        bg = sampleWebcam(local_uv, max(bg_blur, 0.002));
+    } else {
+        bg = float4(0.0, 0.0, 0.0, 0.0);
+    }
+
+    // 1.5 Spectrum Behind Avatar
+    if (spec_layer == 1) {
+        bg = blendOverStraight(bg, evalSpectrumInside(local_uv + 0.5));
+    }
+
+    // 1.8 Prop Layers BEHIND Avatar
+    if (prop0_params.x > 0.5 && prop0_params.y < 0.5 && prop0_geom.x > 1.0 && prop0_geom.y > 1.0) {
+        float2 puv = calcPropUV(prop0_params, prop0_geom, local_uv, box_size);
+        if (puv.x >= 0.0 && puv.x <= 1.0 && puv.y >= 0.0 && puv.y <= 1.0)
+            bg = blendOverStraight(bg, applyPropIdleDim(prop0_tex.Sample(textureSampler, puv), prop0_params.z));
+    }
+    if (prop1_params.x > 0.5 && prop1_params.y < 0.5 && prop1_geom.x > 1.0 && prop1_geom.y > 1.0) {
+        float2 puv = calcPropUV(prop1_params, prop1_geom, local_uv, box_size);
+        if (puv.x >= 0.0 && puv.x <= 1.0 && puv.y >= 0.0 && puv.y <= 1.0)
+            bg = blendOverStraight(bg, applyPropIdleDim(prop1_tex.Sample(textureSampler, puv), prop1_params.z));
+    }
+    if (prop2_params.x > 0.5 && prop2_params.y < 0.5 && prop2_geom.x > 1.0 && prop2_geom.y > 1.0) {
+        float2 puv = calcPropUV(prop2_params, prop2_geom, local_uv, box_size);
+        if (puv.x >= 0.0 && puv.x <= 1.0 && puv.y >= 0.0 && puv.y <= 1.0)
+            bg = blendOverStraight(bg, applyPropIdleDim(prop2_tex.Sample(textureSampler, puv), prop2_params.z));
+    }
+
+    // 2. Avatar with procedural animations & scream shake
+    float4 av = float4(0.0, 0.0, 0.0, 0.0);
+    if (has_avatar == 1 && avatar_tex_size.x > 1.0 && avatar_tex_size.y > 1.0) {
+        float2 p = local_uv - avatar_offset - shake_offset;
+        p.y += anim_bounce;
+
+        float2 pivot = float2(0.0, 0.5);
+        float2 q = p - pivot;
+
+        float c = cos(-anim_sway);
+        float s = sin(-anim_sway);
+        q = float2(q.x * c - q.y * s, q.x * s + q.y * c);
+
+        float breath_y = 1.0 + anim_breath;
+        float breath_x = 1.0 - anim_breath * 0.35;
+        q.x /= max(breath_x, 0.1);
+        q.y /= max(breath_y, 0.1);
+
+        p = q + pivot;
+
+        float box_aspect = box_size.x / max(box_size.y, 1.0);
+        float tex_aspect = avatar_tex_size.x / max(avatar_tex_size.y, 1.0);
+
+        float eff_av_scale = max(avatar_scale, 0.05) * (1.0 + bass_beat * beat_zoom_amp);
+        float2 av_uv = p / eff_av_scale;
+        if (box_aspect > tex_aspect) {
+            av_uv.x *= (box_aspect / tex_aspect);
+        } else {
+            av_uv.y *= (tex_aspect / box_aspect);
+        }
+        av_uv += 0.5;
+
+        if (av_uv.x >= 0.0 && av_uv.x <= 1.0 && av_uv.y >= 0.0 && av_uv.y <= 1.0) {
+            av = avatar_tex.Sample(textureSampler, av_uv);
+            // Idle dim when silent
+            if (idle_dim_factor > 0.001) {
+                float lum = dot(av.rgb, float3(0.299, 0.587, 0.114));
+                av.rgb = lerp(av.rgb, float3(lum, lum, lum) * 0.65, idle_dim_factor);
+            }
+        }
+    }
+
+    float4 comp = blendOverStraight(bg, av);
+
+    // 3. Prop Layers IN FRONT OF Avatar
+    if (prop0_params.x > 0.5 && prop0_params.y >= 0.5 && prop0_geom.x > 1.0 && prop0_geom.y > 1.0) {
+        float2 puv = calcPropUV(prop0_params, prop0_geom, local_uv, box_size);
+        if (puv.x >= 0.0 && puv.x <= 1.0 && puv.y >= 0.0 && puv.y <= 1.0)
+            comp = blendOverStraight(comp, applyPropIdleDim(prop0_tex.Sample(textureSampler, puv), prop0_params.z));
+    }
+    if (prop1_params.x > 0.5 && prop1_params.y >= 0.5 && prop1_geom.x > 1.0 && prop1_geom.y > 1.0) {
+        float2 puv = calcPropUV(prop1_params, prop1_geom, local_uv, box_size);
+        if (puv.x >= 0.0 && puv.x <= 1.0 && puv.y >= 0.0 && puv.y <= 1.0)
+            comp = blendOverStraight(comp, applyPropIdleDim(prop1_tex.Sample(textureSampler, puv), prop1_params.z));
+    }
+    if (prop2_params.x > 0.5 && prop2_params.y >= 0.5 && prop2_geom.x > 1.0 && prop2_geom.y > 1.0) {
+        float2 puv = calcPropUV(prop2_params, prop2_geom, local_uv, box_size);
+        if (puv.x >= 0.0 && puv.x <= 1.0 && puv.y >= 0.0 && puv.y <= 1.0)
+            comp = blendOverStraight(comp, applyPropIdleDim(prop2_tex.Sample(textureSampler, puv), prop2_params.z));
+    }
+
+    // 4. Floating Twitch SMS Notification Bubble
+    if (sms_params.x > 0.001) {
+        comp = blendOverStraight(comp, sampleSmsOverlay(local_uv, box_size));
+    }
+
+    return comp;
+}
+
+float4 PSUbiqueCam(VertData v_in) : TARGET {
+    float2 px = v_in.uv * out_size;
+
+    float2 crop_min = crop.xy * src_size;
+    float2 crop_max = (1.0 - crop.zw) * src_size;
+    float2 box_size = max(crop_max - crop_min, float2(2.0, 2.0));
+    float2 half_box = box_size * 0.5;
+    float2 box_center = pad_offset + half_box;
+    float2 p = px - box_center;
+
+    float max_r = min(half_box.x, half_box.y);
+    // Proportional corner radius across 0..500 range so 0..100% works smoothly on any camera resolution (480p, 720p, 1080p)
+    float r = saturate(corner_radius / 500.0) * max_r;
+    float dist = sdRoundedBox(p, half_box, r);
+    float aa = 1.0;
+
+    // Effective glow modulated by audio reactivity (works even when base glow_size is small)
+    float base_glow = max(glow_size, (audio_level > 0.01 ? 18.0 : 0.0));
+    float eff_glow_size = base_glow * (1.0 + audio_level * 0.65);
+    float eff_glow_int = max(glow_intensity, (audio_level > 0.01 ? 0.45 : 0.0)) * (1.0 + audio_level * 1.1);
+    float4 eff_glow_col = lerp(glow_color, peak_color, peak_level);
+
+    // 1. Drop Shadow
+    float4 result = float4(0.0, 0.0, 0.0, 0.0);
+    if (shadow_color.a > 0.001) {
+        float2 p_shadow = p - shadow_offset;
+        float dist_shadow = sdRoundedBox(p_shadow, half_box, r);
+        float blur = max(shadow_blur, 1.0);
+        float shadow_alpha = 1.0 - smoothstep(-blur * 0.5, blur, dist_shadow);
+        shadow_alpha *= shadow_color.a;
+        result = float4(shadow_color.rgb * shadow_alpha, shadow_alpha);
+    }
+
+    // 2. Outer Glow (Audio-Reactive)
+    if (eff_glow_size > 0.5 && eff_glow_int > 0.001 && eff_glow_col.a > 0.001) {
+        float glow_dist = max(dist - border_width, 0.0);
+        float glow_factor = exp(-glow_dist / max(eff_glow_size * 0.35, 1.0));
+        glow_factor *= smoothstep(eff_glow_size, 0.0, glow_dist);
+        float g_alpha = clamp(glow_factor * eff_glow_int * eff_glow_col.a, 0.0, 1.0);
+
+        float3 g_rgb = eff_glow_col.rgb * g_alpha;
+        result = float4(g_rgb + result.rgb * (1.0 - g_alpha), g_alpha + result.a * (1.0 - g_alpha));
+    }
+
+    // 2.5 Spectrum Around Border (Layer == 3 — Upgraded with 2-Color Gradient, Peak Caps, Aurora & Dots)
+    [branch] if (spec_layer == 3 && dist > 0.0 && spec_opacity > 0.001 && spec_height > 0.001) {
+        float angle = atan2(p.y, p.x); // -pi..pi
+        float u = frac((angle / 6.2831853) + 0.5);
+        float max_reach = spec_height * 115.0;
+        float2 sp_val = sampleSpecPair(u) * max_reach;
+        float amp = sp_val.x;
+        float pk = max(sp_val.y, amp);
+        float d_edge = dist - border_width * 0.5;
+        float s_alpha = 0.0;
+        float grad_t = saturate(d_edge / max(max_reach * 0.8, 1.0));
+        float3 sp_col = lerp(spec_color.rgb, spec_color2.rgb, grad_t);
+
+        if (spec_design == 4) {
+            // Aurora Plasma Halo along SDF contour
+            float wave = sin(angle * 4.0 + time * 2.2) * 0.25 + cos(angle * 7.0 - time * 1.7) * 0.15;
+            float halo_reach = max(amp * (1.0 + wave) + bass_beat * 18.0, 2.0);
+            float core = exp(-d_edge / max(halo_reach * 0.45, 2.0));
+            float outer = smoothstep(halo_reach * 1.35, 0.0, d_edge);
+            s_alpha = saturate(core * outer * (0.85 + spec_glow * 0.5));
+            sp_col = lerp(spec_color.rgb, spec_color2.rgb, 0.5 + 0.5 * sin(angle * 2.0 + time * 1.5));
+        } else if (spec_design == 5) {
+            // Orbiting Neon Dots around perimeter
+            float n_seg = 48.0;
+            float seg = frac(u * n_seg) - 0.5;
+            float d_dot = length(float2(seg * 14.0, (d_edge - (4.0 + pk))));
+            float dot_m = smoothstep(4.0, 1.4, d_dot) + exp(-d_dot * 0.45) * spec_glow * 0.5;
+            s_alpha = saturate(dot_m) * step(1.5, pk);
+        } else if (spec_design == 0 || spec_design == 3) {
+            float n_seg = 48.0;
+            float seg = frac(u * n_seg);
+            float bar_m = smoothstep(0.16, 0.24, seg) * smoothstep(0.84, 0.76, seg);
+            float body = bar_m * smoothstep(amp + 1.5, amp - 1.0, d_edge) * step(1.5, amp);
+            float cap = bar_m * smoothstep(2.2, 0.6, abs(d_edge - (pk + 3.0))) * step(3.0, pk);
+            s_alpha = saturate(body + cap);
+            sp_col = lerp(sp_col, spec_color2.rgb * 1.3 + 0.1, cap);
+        } else {
+            float glow_f = exp(-max(d_edge - amp, 0.0) / max(8.0 * (0.4 + spec_glow), 2.0)) * 0.45 * spec_glow;
+            s_alpha = saturate((smoothstep(amp + 2.0, amp - 1.0, d_edge) + glow_f) * step(1.0, amp));
+        }
+
+        float sp_a = s_alpha * spec_color.a * spec_opacity;
+        float3 sp_rgb = sp_col * sp_a;
+        result = float4(sp_rgb + result.rgb * (1.0 - sp_a), sp_a + result.a * (1.0 - sp_a));
+    }
+
+    // 3. Main Content (with Transition Effects)
+    float mask = 1.0 - smoothstep(-aa, aa, dist);
+    if (mask > 0.001) {
+        float2 local_uv = p / box_size;
+        float4 content_col;
+
+        [branch] if (morph_t <= 0.001) {
+            float rgb_shift = beat_rgb_amp * bass_beat * 0.016;
+            if (rgb_shift > 0.0005 && privacy_blur <= 0.0005) {
+                float4 c_mid = sampleWebcam(local_uv, 0.0);
+                float4 c_r = sampleWebcam(local_uv + float2(rgb_shift, 0.0), 0.0);
+                float4 c_b = sampleWebcam(local_uv - float2(rgb_shift, 0.0), 0.0);
+                content_col = float4(c_r.r, c_mid.g, c_b.b, c_mid.a);
+            } else {
+                content_col = sampleWebcam(local_uv, privacy_blur);
+            }
+            if (privacy_blur > 0.0005) {
+                float veil = saturate(privacy_blur * 16.0) * 0.42;
+                content_col.rgb = lerp(content_col.rgb, float3(0.08, 0.10, 0.14), veil);
+            }
+        } else if (morph_t >= 0.999) {
+            content_col = samplePNGTuber(local_uv, box_size);
+        } else {
+            float mid = sin(morph_t * 3.14159265); // 0 -> 1 -> 0
+            if (trans_type == 1) {
+                // Blur Morph (premultiplied alpha lerp to prevent dark halo on transparent PNGTuber)
+                float b = mid * 0.035;
+                float4 cam_c = sampleWebcam(local_uv, b);
+                float4 png_c = samplePNGTuber(local_uv, box_size);
+                float bt = smoothstep(0.2, 0.8, morph_t);
+                float4 p_cam = float4(cam_c.rgb * cam_c.a, cam_c.a);
+                float4 p_png = float4(png_c.rgb * png_c.a, png_c.a);
+                float4 pm = lerp(p_cam, p_png, bt);
+                content_col = (pm.a > 0.0001) ? float4(pm.rgb / pm.a, pm.a) : float4(0.0, 0.0, 0.0, 0.0);
+            } else if (trans_type == 2) {
+                // Glitch / RGB Split
+                float slice = floor((local_uv.y + 0.5) * 18.0);
+                float jitter = (hash11(slice + floor(time * 30.0)) - 0.5) * 0.14 * mid;
+                float2 guv = float2(local_uv.x + jitter, local_uv.y);
+                float4 base_c = (morph_t < 0.5) ? sampleWebcam(guv, 0.0) : samplePNGTuber(guv, box_size);
+                float4 r_c = (morph_t < 0.5) ? sampleWebcam(guv + float2(0.025 * mid, 0.0), 0.0)
+                                             : samplePNGTuber(guv + float2(0.025 * mid, 0.0), box_size);
+                float4 b_c = (morph_t < 0.5) ? sampleWebcam(guv - float2(0.025 * mid, 0.0), 0.0)
+                                             : samplePNGTuber(guv - float2(0.025 * mid, 0.0), box_size);
+                content_col = float4(r_c.r, base_c.g, b_c.b, base_c.a);
+            } else if (trans_type == 3) {
+                // CRT Collapse
+                float scale_y = max(abs(1.0 - morph_t * 2.0), 0.015);
+                float2 cuv = float2(local_uv.x, local_uv.y / scale_y);
+                if (abs(cuv.y) > 0.5) {
+                    float flash = exp(-abs(local_uv.y) * 90.0) * mid;
+                    content_col = float4(float3(1.0, 0.85, 0.7) * flash, flash);
+                } else {
+                    content_col = (morph_t < 0.5) ? sampleWebcam(cuv, 0.0) : samplePNGTuber(cuv, box_size);
+                    content_col.rgb += mid * 0.35;
+                }
+            } else {
+                // Crossfade (premultiplied alpha lerp to prevent dark halo on transparent PNGTuber)
+                float4 cam_c = sampleWebcam(local_uv, 0.0);
+                float4 png_c = samplePNGTuber(local_uv, box_size);
+                float4 p_cam = float4(cam_c.rgb * cam_c.a, cam_c.a);
+                float4 p_png = float4(png_c.rgb * png_c.a, png_c.a);
+                float4 pm = lerp(p_cam, p_png, morph_t);
+                content_col = (pm.a > 0.0001) ? float4(pm.rgb / pm.a, pm.a) : float4(0.0, 0.0, 0.0, 0.0);
+            }
+        }
+
+        // Spectrum Overlay (Layer == 2)
+        if (spec_layer == 2) {
+            float4 sp = evalSpectrumInside(local_uv + 0.5);
+            float oa = sp.a + content_col.a * (1.0 - sp.a);
+            if (oa > 0.0001) {
+                content_col.rgb = (sp.rgb * sp.a + content_col.rgb * content_col.a * (1.0 - sp.a)) / oa;
+            }
+            content_col.a = oa;
+        }
+
+        float c_a = content_col.a * mask;
+        float3 c_rgb = content_col.rgb * c_a;
+        result = float4(c_rgb + result.rgb * (1.0 - c_a), c_a + result.a * (1.0 - c_a));
+    }
+
+    // 4. Border (Solid / Gradient / Animated Gradient + Peak Color)
+    if (border_width > 0.1) {
+        float4 b_col = border_color;
+        if (border_style == 1 || border_style == 2) {
+            float ang = atan2(p.y, p.x);
+            float phase = (border_style == 2) ? (time * border_grad_speed) : 0.0;
+            float gt = 0.5 + 0.5 * sin(ang + phase);
+            b_col = lerp(border_color, border_color2, gt);
+        }
+        b_col = lerp(b_col, peak_color, peak_level);
+
+        if (b_col.a > 0.001) {
+            float half_bw = border_width * 0.5;
+            float border_dist = abs(dist) - half_bw;
+            float border_mask = 1.0 - smoothstep(-aa, aa, border_dist);
+            float b_alpha = border_mask * b_col.a;
+
+            float3 b_rgb = b_col.rgb * b_alpha;
+            result = float4(b_rgb + result.rgb * (1.0 - b_alpha), b_alpha + result.a * (1.0 - b_alpha));
+        }
+    }
+
+    if (result.a > 0.0001) {
+        result.rgb /= result.a;
+    }
+
+    return result;
+}
+
+technique Draw {
+    pass {
+        vertex_shader = VSDefault(v_in);
+        pixel_shader  = PSUbiqueCam(v_in);
+    }
+}

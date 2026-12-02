@@ -1,0 +1,347 @@
+uniform float4x4 ViewProj;
+uniform texture2d tex_a;
+uniform texture2d tex_b;
+uniform texture2d logo_tex;
+uniform texture2d bg_tex;
+
+uniform float t;              // 0.0 .. 1.0 transition progress
+uniform float aspect;         // width / height (e.g. 1.7778)
+uniform int   mode;           // 0 = Loading Stinger, 1 = Whip Blur, 2 = Logo Rays
+uniform int   sub_style;      // Loading: 0=Noir, 1=CyberGrid, 2=NeonGrad, 3=CustomBG | Whip: 0=Left,1=Right,2=Up,3=Down
+uniform int   bar_style;      // Loading bar: 0=Smooth Pill, 1=Segments, 2=Cyber Hatch
+uniform float4 bg_color;      // Main stinger/ray background color
+uniform float4 accent_color;  // Accent color (bar / rays / glow)
+uniform float blur_strength;  // Whip blur intensity (0.2 .. 2.0)
+uniform float rgb_split;      // Chromatic aberration (0.0 .. 1.0)
+uniform float ray_count;      // Number of rays (8 .. 24)
+uniform float ray_spin;       // Ray rotation speed (-2.0 .. 2.0)
+uniform float logo_scale;     // Logo size multiplier (0.4 .. 1.6)
+uniform float logo_aspect;    // Logo width / height
+uniform int   has_logo;       // 1 if custom PNG logo loaded
+uniform int   has_bg_tex;     // 1 if custom BG texture loaded
+
+sampler_state def_sampler {
+    Filter   = Linear;
+    AddressU = Clamp;
+    AddressV = Clamp;
+};
+
+struct VertData {
+    float4 pos : POSITION;
+    float2 uv  : TEXCOORD0;
+};
+
+VertData VSDefault(VertData v_in)
+{
+    VertData v_out;
+    v_out.pos = mul(float4(v_in.pos.xyz, 1.0), ViewProj);
+    v_out.uv  = v_in.uv;
+    return v_out;
+}
+
+float easeInOutCubic(float x)
+{
+    x = clamp(x, 0.0, 1.0);
+    return x < 0.5 ? 4.0 * x * x * x : 1.0 - pow(-2.0 * x + 2.0, 3.0) * 0.5;
+}
+
+float easeOutBack(float x)
+{
+    x = clamp(x, 0.0, 1.0);
+    float c1 = 1.70158;
+    float c3 = c1 + 1.0;
+    float u = x - 1.0;
+    return 1.0 + c3 * u * u * u + c1 * u * u;
+}
+
+float sdRoundBox(float2 p, float2 b, float r)
+{
+    float2 q = abs(p) - b + r;
+    return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;
+}
+
+float4 sampleLogo(float2 uv, float2 center, float sizeH, float rotRad)
+{
+    if (has_logo == 0) return float4(0.0, 0.0, 0.0, 0.0);
+    float2 d = uv - center;
+    d.x *= aspect;
+    float c = cos(rotRad);
+    float s = sin(rotRad);
+    float2 dr = float2(d.x * c - d.y * s, d.x * s + d.y * c);
+    float w = sizeH * max(logo_aspect, 0.1);
+    float h = sizeH;
+    float2 luv = float2(dr.x / w + 0.5, dr.y / h + 0.5);
+    if (luv.x < 0.0 || luv.x > 1.0 || luv.y < 0.0 || luv.y > 1.0)
+        return float4(0.0, 0.0, 0.0, 0.0);
+    return logo_tex.Sample(def_sampler, luv);
+}
+
+// ============================================================================
+//  MODE 0: LOADING STINGER (Screen wipes in, loading bar fills 0->100%, wipes out)
+// ============================================================================
+float4 PSLoadingStinger(VertData v_in) : TARGET
+{
+    float2 uv = v_in.uv;
+    float4 colA = tex_a.Sample(def_sampler, uv);
+    float4 colB = tex_b.Sample(def_sampler, uv);
+    float4 sceneCol = (t < 0.52) ? colA : colB;
+
+    // Diagonal wipe in (0.00 -> 0.22), hold & load (0.22 -> 0.78), diagonal wipe out (0.78 -> 1.00)
+    float diag = (uv.x * 0.85 + uv.y * 0.15);
+    float coverMask = 0.0;
+    float edgeGlow = 0.0;
+
+    if (t < 0.22) {
+        float p = easeInOutCubic(t / 0.22);
+        float edge = p * 1.18 - 0.09;
+        coverMask = 1.0 - smoothstep(edge - 0.015, edge + 0.015, diag);
+        edgeGlow = exp(-abs(diag - edge) * 45.0) * sin(p * 3.14159);
+    } else if (t <= 0.78) {
+        coverMask = 1.0;
+    } else {
+        float p = easeInOutCubic((t - 0.78) / 0.22);
+        float edge = p * 1.18 - 0.09;
+        coverMask = smoothstep(edge - 0.015, edge + 0.015, diag);
+        edgeGlow = exp(-abs(diag - edge) * 45.0) * sin(p * 3.14159);
+    }
+
+    if (coverMask <= 0.001 && edgeGlow <= 0.001) {
+        return sceneCol;
+    }
+
+    // Build stylized background
+    float3 stBg = bg_color.rgb;
+    float2 centered = (uv - 0.5) * float2(aspect, 1.0);
+    float radial = length(centered);
+
+    if (sub_style == 3 && has_bg_tex != 0) {
+        float3 imgBg = bg_tex.Sample(def_sampler, uv).rgb;
+        stBg = lerp(imgBg, bg_color.rgb, 0.35);
+    } else if (sub_style == 1) {
+        // Cyber Grid
+        float2 gp = abs(frac(uv * float2(24.0 * aspect, 24.0)) - 0.5);
+        float grid = 1.0 - smoothstep(0.45, 0.49, max(gp.x, gp.y));
+        float scan = 0.5 + 0.5 * sin(uv.y * 180.0 - t * 14.0);
+        stBg = bg_color.rgb * (0.82 + 0.18 * (1.0 - radial)) + accent_color.rgb * (grid * 0.14 + scan * 0.025);
+    } else if (sub_style == 2) {
+        // Neon Gradient
+        float wave = 0.5 + 0.5 * sin(uv.x * 3.2 - uv.y * 2.1 + t * 5.0);
+        stBg = lerp(bg_color.rgb * 0.75, accent_color.rgb * 0.42, wave * 0.55) * (1.15 - radial * 0.45);
+    } else {
+        // Noir Swiss subtle radial vignette
+        stBg = bg_color.rgb * (1.08 - radial * 0.38) + accent_color.rgb * (exp(-radial * 3.2) * 0.09);
+    }
+
+    // Loading progress 0.0 -> 1.0 during middle hold phase (0.16 -> 0.80)
+    float loadP = easeInOutCubic(clamp((t - 0.16) / 0.62, 0.0, 1.0));
+    float uiAlpha = smoothstep(0.10, 0.24, t) * (1.0 - smoothstep(0.76, 0.90, t));
+
+    // Optional PNG Logo above the loading bar
+    float barY = (has_logo != 0) ? 0.60 : 0.50;
+    if (has_logo != 0 && uiAlpha > 0.001) {
+        float pop = easeOutBack(clamp((t - 0.14) / 0.20, 0.0, 1.0));
+        float sz = 0.22 * clamp(logo_scale, 0.4, 1.6) * (0.85 + 0.15 * pop);
+        float4 lg = sampleLogo(uv, float2(0.5, 0.40), sz, 0.0);
+        stBg = lerp(stBg, lg.rgb, lg.a * uiAlpha);
+    }
+
+    // Loading Bar (SDF rounded track + animated fill + shimmer)
+    float2 bp = (uv - float2(0.5, barY)) * float2(aspect, 1.0);
+    float barHalfW = 0.36;
+    float barHalfH = 0.022;
+    float trackDist = sdRoundBox(bp, float2(barHalfW, barHalfH), barHalfH);
+    float trackMask = 1.0 - smoothstep(-0.002, 0.002, trackDist);
+    float borderMask = (1.0 - smoothstep(-0.003, 0.002, abs(trackDist) - 0.002)) * 0.7;
+
+    if (uiAlpha > 0.001) {
+        // Track backdrop
+        stBg = lerp(stBg, float3(0.05, 0.07, 0.11), trackMask * 0.78 * uiAlpha);
+        stBg = lerp(stBg, accent_color.rgb, borderMask * 0.55 * uiAlpha);
+
+        // Fill inside track
+        float normX = (bp.x + barHalfW) / (2.0 * barHalfW);
+        float fillEdge = smoothstep(loadP + 0.006, loadP - 0.006, normX);
+        float innerMask = (1.0 - smoothstep(-0.002, 0.002, sdRoundBox(bp, float2(barHalfW - 0.005, barHalfH - 0.005), barHalfH - 0.005)));
+
+        float pattern = 1.0;
+        if (bar_style == 1) {
+            // Segmented blocks (16 segments)
+            float seg = frac(normX * 16.0);
+            pattern = step(0.16, seg);
+        } else if (bar_style == 2) {
+            // Diagonal cyber hatch
+            float h = frac((normX * 22.0) - (bp.y * 12.0) - t * 3.0);
+            pattern = 0.55 + 0.45 * step(0.32, h);
+        }
+
+        float shimmer = exp(-abs(normX - (loadP - 0.06)) * 18.0) * 0.65;
+        float3 fillCol = accent_color.rgb * (0.95 + shimmer) + float3(0.25, 0.25, 0.25) * shimmer;
+        stBg = lerp(stBg, fillCol, innerMask * fillEdge * pattern * uiAlpha);
+
+        // Soft outer glow around active tip
+        float tipDist = length(bp - float2(-barHalfW + loadP * 2.0 * barHalfW, 0.0));
+        stBg += accent_color.rgb * exp(-tipDist * 14.0) * 0.28 * uiAlpha * step(0.02, loadP);
+    }
+
+    float3 finalRgb = lerp(sceneCol.rgb, stBg, coverMask);
+    finalRgb += accent_color.rgb * edgeGlow * 0.85;
+    return float4(finalRgb, 1.0);
+}
+
+// ============================================================================
+//  MODE 1: WHIP BLUR (Kinetic cinema whip pan + directional motion blur + RGB split)
+// ============================================================================
+float4 PSWhipBlur(VertData v_in) : TARGET
+{
+    float2 uv = v_in.uv;
+    float p = easeInOutCubic(t);
+    float vel = sin(t * 3.14159);
+    vel = vel * vel;
+
+    // Direction vector: 0=Left, 1=Right, 2=Up, 3=Down
+    float2 dir = float2(1.0, 0.0);
+    if (sub_style == 1) dir = float2(-1.0, 0.0);
+    else if (sub_style == 2) dir = float2(0.0, 1.0);
+    else if (sub_style == 3) dir = float2(0.0, -1.0);
+
+    float blurAmt = 0.065 * clamp(blur_strength, 0.2, 2.0) * vel;
+    float chrAmt  = 0.014 * clamp(rgb_split, 0.0, 1.0) * vel;
+
+    float2 uvA = uv + dir * p;
+    float2 uvB = uv + dir * (p - 1.0);
+
+    float3 acc = float3(0.0, 0.0, 0.0);
+    const int SAMPLES = 12;
+    for (int i = 0; i < SAMPLES; i++) {
+        float fi = ((float)i / (float)(SAMPLES - 1)) - 0.5;
+        float2 off = dir * (fi * blurAmt);
+
+        // Sample combined strip [A | B] seamlessly
+        float2 sA = uvA + off;
+        float2 sB = uvB + off;
+
+        float inA = step(0.0, sA.x) * step(sA.x, 1.0) * step(0.0, sA.y) * step(sA.y, 1.0);
+
+        float3 cR, cG, cB;
+        if (inA > 0.5) {
+            cR = tex_a.Sample(def_sampler, clamp(sA + dir * chrAmt, 0.0, 1.0)).rgb;
+            cG = tex_a.Sample(def_sampler, clamp(sA, 0.0, 1.0)).rgb;
+            cB = tex_a.Sample(def_sampler, clamp(sA - dir * chrAmt, 0.0, 1.0)).rgb;
+        } else {
+            cR = tex_b.Sample(def_sampler, clamp(sB + dir * chrAmt, 0.0, 1.0)).rgb;
+            cG = tex_b.Sample(def_sampler, clamp(sB, 0.0, 1.0)).rgb;
+            cB = tex_b.Sample(def_sampler, clamp(sB - dir * chrAmt, 0.0, 1.0)).rgb;
+        }
+        acc += float3(cR.r, cG.g, cB.b);
+    }
+    acc /= (float)SAMPLES;
+
+    return float4(acc, 1.0);
+}
+
+// ============================================================================
+//  MODE 2: LOGO RAYS (Logo flies up, radial rays expand & cover screen, fade, logo drops down)
+// ============================================================================
+float4 PSLogoRays(VertData v_in) : TARGET
+{
+    float2 uv = v_in.uv;
+    float4 colA = tex_a.Sample(def_sampler, uv);
+    float4 colB = tex_b.Sample(def_sampler, uv);
+    float4 sceneCol = (t < 0.50) ? colA : colB;
+
+    // 1. Logo vertical trajectory: flies up from bottom (0..0.28), hovers (0.28..0.72), drops back down (0.72..1.0)
+    float logoY = 0.50;
+    float logoPop = 1.0;
+    float logoRot = 0.0;
+    if (t < 0.28) {
+        float u = easeOutBack(t / 0.28);
+        logoY = lerp(1.28, 0.50, u);
+        logoPop = lerp(0.55, 1.0, clamp(u, 0.0, 1.15));
+        logoRot = (1.0 - clamp(u, 0.0, 1.0)) * -0.25;
+    } else if (t <= 0.72) {
+        float mid = (t - 0.28) / 0.44;
+        logoY = 0.50 - sin(mid * 3.14159) * 0.025;
+        logoPop = 1.0 + sin(mid * 3.14159) * 0.08;
+    } else {
+        float u = easeInOutCubic((t - 0.72) / 0.28);
+        logoY = lerp(0.50, 1.30, u * u);
+        logoPop = lerp(1.0, 0.65, u);
+        logoRot = u * 0.28;
+    }
+
+    // 2. Radial rays emanating from behind logo, expanding until they fully cover screen at t=0.5, then fading out
+    float2 rayCenter = float2(0.5, logoY);
+    float2 p = (uv - rayCenter) * float2(aspect, 1.0);
+    float dist = length(p);
+    float angle = atan2(p.y, p.x);
+
+    // Envelope: rays grow in (0.12 -> 0.48), peak full-screen cover around 0.45..0.55, shrink & extinguish (0.55 -> 0.88)
+    float growIn  = easeInOutCubic(clamp((t - 0.10) / 0.38, 0.0, 1.0));
+    float fadeOut = 1.0 - easeInOutCubic(clamp((t - 0.52) / 0.36, 0.0, 1.0));
+    float rayEnv  = min(growIn, fadeOut);
+
+    // Ray wave pattern
+    float nRays = max(4.0, floor(ray_count));
+    float spin = t * ray_spin * 2.4;
+    float wave = 0.5 + 0.5 * cos(angle * nRays + spin);
+
+    // As rayEnv -> 1.0, ray duty-cycle widens to 100% AND reach extends beyond screen corners (dist ~ 1.25)
+    float maxReach = rayEnv * 1.65;
+    float reachMask = 1.0 - smoothstep(maxReach - 0.18, maxReach + 0.02, dist);
+
+    // Threshold drops from 0.92 (thin beams) down to -0.15 (solid full cover!) as rayEnv approaches 1.0
+    float thresh = lerp(0.92, -0.18, easeInOutCubic(rayEnv));
+    float beamMask = smoothstep(thresh - 0.08, thresh + 0.08, wave) * reachMask;
+
+    // Secondary brighter core rays
+    float coreBeam = smoothstep(0.62, 0.95, wave) * reachMask * rayEnv;
+    float centerGlow = exp(-dist * 3.8) * rayEnv;
+
+    float3 rayCol = lerp(bg_color.rgb, accent_color.rgb, clamp(0.32 + coreBeam * 0.55 + centerGlow * 0.45, 0.0, 1.0));
+    // Guarantee 100% opaque cover right at the scene-cut window (t = 0.47..0.53)
+    float fullCover = smoothstep(0.42, 0.48, t) * (1.0 - smoothstep(0.52, 0.58, t));
+    float finalMask = clamp(max(beamMask, fullCover), 0.0, 1.0);
+
+    float3 outRgb = lerp(sceneCol.rgb, rayCol, finalMask);
+    outRgb += accent_color.rgb * centerGlow * 0.35;
+
+    // 3. Draw channel PNG logo (or glowing emblem fallback if no PNG selected) on top of rays
+    float sz = 0.34 * clamp(logo_scale, 0.4, 1.6) * logoPop;
+    if (has_logo != 0) {
+        float4 lg = sampleLogo(uv, rayCenter, sz, logoRot);
+        // Subtle soft shadow behind logo
+        float4 lgSh = sampleLogo(uv + float2(0.0, -0.012), rayCenter, sz, logoRot);
+        outRgb = lerp(outRgb, float3(0.0, 0.0, 0.0), lgSh.a * 0.35);
+        outRgb = lerp(outRgb, lg.rgb, lg.a);
+    } else {
+        // Sleek geometric emblem fallback so preview/transition looks great even before picking a logo
+        float r = sz * 0.38;
+        float ring = 1.0 - smoothstep(r - 0.004, r + 0.004, dist);
+        float inner = 1.0 - smoothstep(r * 0.72 - 0.004, r * 0.72 + 0.004, dist);
+        float emblem = ring * (1.0 - inner * 0.85);
+        outRgb = lerp(outRgb, accent_color.rgb * 1.25, emblem);
+    }
+
+    return float4(outRgb, 1.0);
+}
+
+technique LoadingStinger {
+    pass {
+        vertex_shader = VSDefault(v_in);
+        pixel_shader  = PSLoadingStinger(v_in);
+    }
+}
+
+technique WhipBlur {
+    pass {
+        vertex_shader = VSDefault(v_in);
+        pixel_shader  = PSWhipBlur(v_in);
+    }
+}
+
+technique LogoRays {
+    pass {
+        vertex_shader = VSDefault(v_in);
+        pixel_shader  = PSLogoRays(v_in);
+    }
+}

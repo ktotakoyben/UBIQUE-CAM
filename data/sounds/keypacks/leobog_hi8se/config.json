@@ -1,0 +1,854 @@
+{
+  "id": "mv-905f48a909704256be723dfac54b3ef1",
+  "name": "Leobog HI8SE",
+  "author": "c☆rti",
+  "config_version": "2",
+  "created_at": "2026-11-29T23:17:51.859814+00:00",
+  "definition_method": "single",
+  "audio_file": "sound.ogg",
+  "options": {
+    "random_pitch": false,
+    "recommended_volume": 1
+  },
+  "definitions": {
+    "AltLeft": {
+      "timing": [
+        [
+          2848.9,
+          3038.9
+        ]
+      ]
+    },
+    "AltRight": {
+      "timing": [
+        [
+          2848.9,
+          3038.9
+        ]
+      ]
+    },
+    "ArrowDown": {
+      "timing": [
+        [
+          963,
+          1113
+        ]
+      ]
+    },
+    "ArrowLeft": {
+      "timing": [
+        [
+          308,
+          481
+        ]
+      ]
+    },
+    "ArrowRight": {
+      "timing": [
+        [
+          1866.9,
+          2062.9
+        ]
+      ]
+    },
+    "ArrowUp": {
+      "timing": [
+        [
+          1173,
+          1333
+        ]
+      ]
+    },
+    "Backquote": {
+      "timing": [
+        [
+          541,
+          698
+        ]
+      ]
+    },
+    "Backslash": {
+      "timing": [
+        [
+          2122.9,
+          2302.9
+        ]
+      ]
+    },
+    "Backspace": {
+      "timing": [
+        [
+          2579.9,
+          2788.9
+        ]
+      ]
+    },
+    "BracketLeft": {
+      "timing": [
+        [
+          758,
+          903
+        ]
+      ]
+    },
+    "BracketRight": {
+      "timing": [
+        [
+          60,
+          248
+        ]
+      ]
+    },
+    "CapsLock": {
+      "timing": [
+        [
+          2848.9,
+          3038.9
+        ]
+      ]
+    },
+    "Comma": {
+      "timing": [
+        [
+          963,
+          1113
+        ]
+      ]
+    },
+    "ContextMenu": {
+      "timing": [
+        [
+          2848.9,
+          3038.9
+        ]
+      ]
+    },
+    "ControlLeft": {
+      "timing": [
+        [
+          2848.9,
+          3038.9
+        ]
+      ]
+    },
+    "ControlRight": {
+      "timing": [
+        [
+          2848.9,
+          3038.9
+        ]
+      ]
+    },
+    "Delete": {
+      "timing": [
+        [
+          2579.9,
+          2788.9
+        ]
+      ]
+    },
+    "Digit0": {
+      "timing": [
+        [
+          2122.9,
+          2302.9
+        ]
+      ]
+    },
+    "Digit1": {
+      "timing": [
+        [
+          1393,
+          1583
+        ]
+      ]
+    },
+    "Digit2": {
+      "timing": [
+        [
+          758,
+          903
+        ]
+      ]
+    },
+    "Digit3": {
+      "timing": [
+        [
+          60,
+          248
+        ]
+      ]
+    },
+    "Digit4": {
+      "timing": [
+        [
+          1643,
+          1806.9
+        ]
+      ]
+    },
+    "Digit5": {
+      "timing": [
+        [
+          963,
+          1113
+        ]
+      ]
+    },
+    "Digit6": {
+      "timing": [
+        [
+          308,
+          481
+        ]
+      ]
+    },
+    "Digit7": {
+      "timing": [
+        [
+          1866.9,
+          2062.9
+        ]
+      ]
+    },
+    "Digit8": {
+      "timing": [
+        [
+          1173,
+          1333
+        ]
+      ]
+    },
+    "Digit9": {
+      "timing": [
+        [
+          541,
+          698
+        ]
+      ]
+    },
+    "End": {
+      "timing": [
+        [
+          2122.9,
+          2302.9
+        ]
+      ]
+    },
+    "Enter": {
+      "timing": [
+        [
+          2362.9,
+          2519.9
+        ]
+      ]
+    },
+    "Equal": {
+      "timing": [
+        [
+          758,
+          903
+        ]
+      ]
+    },
+    "Escape": {
+      "timing": [
+        [
+          60,
+          248
+        ]
+      ]
+    },
+    "F1": {
+      "timing": [
+        [
+          1643,
+          1806.9
+        ]
+      ]
+    },
+    "F10": {
+      "timing": [
+        [
+          963,
+          1113
+        ]
+      ]
+    },
+    "F11": {
+      "timing": [
+        [
+          308,
+          481
+        ]
+      ]
+    },
+    "F12": {
+      "timing": [
+        [
+          1866.9,
+          2062.9
+        ]
+      ]
+    },
+    "F2": {
+      "timing": [
+        [
+          1173,
+          1333
+        ]
+      ]
+    },
+    "F3": {
+      "timing": [
+        [
+          541,
+          698
+        ]
+      ]
+    },
+    "F4": {
+      "timing": [
+        [
+          2122.9,
+          2302.9
+        ]
+      ]
+    },
+    "F5": {
+      "timing": [
+        [
+          1393,
+          1583
+        ]
+      ]
+    },
+    "F6": {
+      "timing": [
+        [
+          758,
+          903
+        ]
+      ]
+    },
+    "F7": {
+      "timing": [
+        [
+          60,
+          248
+        ]
+      ]
+    },
+    "F8": {
+      "timing": [
+        [
+          1643,
+          1806.9
+        ]
+      ]
+    },
+    "F9": {
+      "timing": [
+        [
+          963,
+          1113
+        ]
+      ]
+    },
+    "Home": {
+      "timing": [
+        [
+          308,
+          481
+        ]
+      ]
+    },
+    "Insert": {
+      "timing": [
+        [
+          1866.9,
+          2062.9
+        ]
+      ]
+    },
+    "KeyA": {
+      "timing": [
+        [
+          1173,
+          1333
+        ]
+      ]
+    },
+    "KeyB": {
+      "timing": [
+        [
+          541,
+          698
+        ]
+      ]
+    },
+    "KeyC": {
+      "timing": [
+        [
+          2122.9,
+          2302.9
+        ]
+      ]
+    },
+    "KeyD": {
+      "timing": [
+        [
+          1393,
+          1583
+        ]
+      ]
+    },
+    "KeyE": {
+      "timing": [
+        [
+          758,
+          903
+        ]
+      ]
+    },
+    "KeyF": {
+      "timing": [
+        [
+          60,
+          248
+        ]
+      ]
+    },
+    "KeyG": {
+      "timing": [
+        [
+          1643,
+          1806.9
+        ]
+      ]
+    },
+    "KeyH": {
+      "timing": [
+        [
+          963,
+          1113
+        ]
+      ]
+    },
+    "KeyI": {
+      "timing": [
+        [
+          308,
+          481
+        ]
+      ]
+    },
+    "KeyJ": {
+      "timing": [
+        [
+          1866.9,
+          2062.9
+        ]
+      ]
+    },
+    "KeyK": {
+      "timing": [
+        [
+          1173,
+          1333
+        ]
+      ]
+    },
+    "KeyL": {
+      "timing": [
+        [
+          541,
+          698
+        ]
+      ]
+    },
+    "KeyM": {
+      "timing": [
+        [
+          2122.9,
+          2302.9
+        ]
+      ]
+    },
+    "KeyN": {
+      "timing": [
+        [
+          1393,
+          1583
+        ]
+      ]
+    },
+    "KeyO": {
+      "timing": [
+        [
+          758,
+          903
+        ]
+      ]
+    },
+    "KeyP": {
+      "timing": [
+        [
+          60,
+          248
+        ]
+      ]
+    },
+    "KeyQ": {
+      "timing": [
+        [
+          1643,
+          1806.9
+        ]
+      ]
+    },
+    "KeyR": {
+      "timing": [
+        [
+          963,
+          1113
+        ]
+      ]
+    },
+    "KeyS": {
+      "timing": [
+        [
+          308,
+          481
+        ]
+      ]
+    },
+    "KeyT": {
+      "timing": [
+        [
+          1866.9,
+          2062.9
+        ]
+      ]
+    },
+    "KeyU": {
+      "timing": [
+        [
+          1173,
+          1333
+        ]
+      ]
+    },
+    "KeyV": {
+      "timing": [
+        [
+          541,
+          698
+        ]
+      ]
+    },
+    "KeyW": {
+      "timing": [
+        [
+          2122.9,
+          2302.9
+        ]
+      ]
+    },
+    "KeyX": {
+      "timing": [
+        [
+          1393,
+          1583
+        ]
+      ]
+    },
+    "KeyY": {
+      "timing": [
+        [
+          758,
+          903
+        ]
+      ]
+    },
+    "KeyZ": {
+      "timing": [
+        [
+          60,
+          248
+        ]
+      ]
+    },
+    "MetaLeft": {
+      "timing": [
+        [
+          2848.9,
+          3038.9
+        ]
+      ]
+    },
+    "MetaRight": {
+      "timing": [
+        [
+          2848.9,
+          3038.9
+        ]
+      ]
+    },
+    "Minus": {
+      "timing": [
+        [
+          308,
+          481
+        ]
+      ]
+    },
+    "NumLock": {
+      "timing": [
+        [
+          1866.9,
+          2062.9
+        ]
+      ]
+    },
+    "Numpad0": {
+      "timing": [
+        [
+          1173,
+          1333
+        ]
+      ]
+    },
+    "Numpad1": {
+      "timing": [
+        [
+          541,
+          698
+        ]
+      ]
+    },
+    "Numpad2": {
+      "timing": [
+        [
+          2122.9,
+          2302.9
+        ]
+      ]
+    },
+    "Numpad3": {
+      "timing": [
+        [
+          1393,
+          1583
+        ]
+      ]
+    },
+    "Numpad4": {
+      "timing": [
+        [
+          758,
+          903
+        ]
+      ]
+    },
+    "Numpad5": {
+      "timing": [
+        [
+          60,
+          248
+        ]
+      ]
+    },
+    "Numpad6": {
+      "timing": [
+        [
+          1643,
+          1806.9
+        ]
+      ]
+    },
+    "Numpad7": {
+      "timing": [
+        [
+          963,
+          1113
+        ]
+      ]
+    },
+    "Numpad8": {
+      "timing": [
+        [
+          308,
+          481
+        ]
+      ]
+    },
+    "Numpad9": {
+      "timing": [
+        [
+          1866.9,
+          2062.9
+        ]
+      ]
+    },
+    "NumpadAdd": {
+      "timing": [
+        [
+          1173,
+          1333
+        ]
+      ]
+    },
+    "NumpadDecimal": {
+      "timing": [
+        [
+          541,
+          698
+        ]
+      ]
+    },
+    "NumpadDivide": {
+      "timing": [
+        [
+          2122.9,
+          2302.9
+        ]
+      ]
+    },
+    "NumpadEnter": {
+      "timing": [
+        [
+          2362.9,
+          2519.9
+        ]
+      ]
+    },
+    "NumpadMultiply": {
+      "timing": [
+        [
+          758,
+          903
+        ]
+      ]
+    },
+    "NumpadSubtract": {
+      "timing": [
+        [
+          60,
+          248
+        ]
+      ]
+    },
+    "PageDown": {
+      "timing": [
+        [
+          1643,
+          1806.9
+        ]
+      ]
+    },
+    "PageUp": {
+      "timing": [
+        [
+          963,
+          1113
+        ]
+      ]
+    },
+    "Pause": {
+      "timing": [
+        [
+          308,
+          481
+        ]
+      ]
+    },
+    "Period": {
+      "timing": [
+        [
+          1866.9,
+          2062.9
+        ]
+      ]
+    },
+    "PrintScreen": {
+      "timing": [
+        [
+          1173,
+          1333
+        ]
+      ]
+    },
+    "Quote": {
+      "timing": [
+        [
+          541,
+          698
+        ]
+      ]
+    },
+    "ScrollLock": {
+      "timing": [
+        [
+          2122.9,
+          2302.9
+        ]
+      ]
+    },
+    "Semicolon": {
+      "timing": [
+        [
+          1393,
+          1583
+        ]
+      ]
+    },
+    "ShiftLeft": {
+      "timing": [
+        [
+          2848.9,
+          3038.9
+        ]
+      ]
+    },
+    "ShiftRight": {
+      "timing": [
+        [
+          2848.9,
+          3038.9
+        ]
+      ]
+    },
+    "Slash": {
+      "timing": [
+        [
+          1643,
+          1806.9
+        ]
+      ]
+    },
+    "Space": {
+      "timing": [
+        [
+          3098.9,
+          3284.3
+        ]
+      ]
+    },
+    "Tab": {
+      "timing": [
+        [
+          2848.9,
+          3038.9
+        ]
+      ]
+    }
+  },
+  "version": "1",
+  "description": "Most perfect sounding thockiest/creamy keyboard you'll ever hear",
+  "tags": [
+    "lubed",
+    "modded",
+    "asmr"
+  ]
+}

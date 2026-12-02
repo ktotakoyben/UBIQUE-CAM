@@ -1,0 +1,18 @@
+# Build artifacts
+build*/
+dist/
+out/
+*.dll
+*.pdb
+*.lib
+*.exp
+*.obj
+*.zip
+
+# IDE / OS
+.vs/
+.vscode/
+.idea/
+*.user
+.DS_Store
+Thumbs.db
